@@ -187,7 +187,7 @@ describe('存储迁移', () => {
     assert.equal(status.lastTrigger.message, 'HTTP 200');
   });
 
-  test('已经是 v2 时不重复搬', async () => {
+  test('版本已是 2 但旧键还在时也补搬（不丢老记录）', async () => {
     const plugin = pluginWith(async () => ({ ok: true, status: 200 }));
     const ctx = fakeCtx();
     ctx.storage.seedSetting(
@@ -196,6 +196,19 @@ describe('存储迁移', () => {
     );
     plugin.migrateStorage(ctx.storage, 2);
     const status = await plugin.rpc.getWebhook(ctx);
-    assert.equal(status.triggers.length, 0, 'v2 不该再从旧键搬一次');
+    assert.equal(status.triggers.length, 1, '宿主已记 v2 也该把旧键补搬');
+  });
+
+  test('迁移是幂等的：重复迁移不产生重复条目', async () => {
+    const plugin = pluginWith(async () => ({ ok: true, status: 200 }));
+    const ctx = fakeCtx();
+    ctx.storage.seedSetting(
+      'last_trigger',
+      JSON.stringify({ at: 1_700_000_000_000, ok: true, message: 'HTTP 200' }),
+    );
+    plugin.migrateStorage(ctx.storage, 1);
+    plugin.migrateStorage(ctx.storage, 2);
+    const status = await plugin.rpc.getWebhook(ctx);
+    assert.equal(status.triggers.length, 1, '同一条老记录不该被搬两次');
   });
 });

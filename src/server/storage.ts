@@ -16,7 +16,7 @@ const KEY_TRIGGER = 'last_trigger';
 export const TRIGGER_HISTORY_MAX = 50;
 
 /** 建插件自有表（首次激活时由宿主调用）。 */
-export function migrateStorage(db: PluginDb, fromVersion: number): number {
+export function migrateStorage(db: PluginDb, _fromVersion: number): number {
   db.exec(
     'CREATE TABLE IF NOT EXISTS ' +
       TABLE +
@@ -36,13 +36,16 @@ export function migrateStorage(db: PluginDb, fromVersion: number): number {
       'message TEXT NOT NULL' +
       ')',
   );
-  if (fromVersion < 2) migrateLegacyTrigger(db);
+  migrateLegacyTrigger(db);
   return 2;
 }
 
 /**
  * v1 把最近一次触发存在 kvade_settings 的 last_trigger 键里，
- * v2 改成 kvade_triggers 流水表——升级时把那条搬过去，别让老用户丢历史。
+ * v2 改成 kvade_triggers 流水表——把那条搬过去，别让老用户丢历史。
+ *
+ * 每次迁移都跑一遍（不看 fromVersion）：搬完就把旧键删了，
+ * 所以是幂等的；已经搬过的库再跑一遍什么也不会发生。
  */
 function migrateLegacyTrigger(db: PluginDb): void {
   const raw = readRaw(db, KEY_TRIGGER);

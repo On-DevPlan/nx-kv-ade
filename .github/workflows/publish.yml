@@ -1,0 +1,90 @@
+name: Publish to npm
+
+# 推 main 即发布（版本已在 npm 上则跳过）。只需要在新仓库配置一个 secret：
+#   NPM_TOKEN = npm 上有 nx-kv-db 发布权限的 token
+on:
+  push:
+    branches: [main]
+  # 配好 NPM_TOKEN 后可在 Actions 页手动触发，不必再 push 一次。
+  workflow_dispatch:
+
+permissions:
+  contents: write   # 补建 tag
+  id-token: write   # --provenance 签名
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+      HAS_NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm run build
+
+      - name: Test
+        run: pnpm test
+
+      - name: Get package info
+        id: pkg
+        run: |
+          echo "name=$(node -p "require('./package.json').name")" >> $GITHUB_OUTPUT
+          echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
+          echo "tag=v$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
+
+      - name: 未配置 NPM_TOKEN 时跳过发布
+        if: env.HAS_NPM_TOKEN != 'true'
+        run: echo "::notice::未配置 NPM_TOKEN，跳过 npm 发布与 tag。配置后 push 即自动发版。"
+
+      - name: Check if version exists on npm
+        id: npm_check
+        if: env.HAS_NPM_TOKEN == 'true'
+        run: |
+          if npm view "${{ steps.pkg.outputs.name }}@${{ steps.pkg.outputs.version }}" version >/dev/null 2>&1; then
+            echo "published=true" >> $GITHUB_OUTPUT
+          else
+            echo "published=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Publish
+        if: env.HAS_NPM_TOKEN == 'true' && steps.npm_check.outputs.published != 'true'
+        run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Check if tag exists
+        id: check_tag
+        if: env.HAS_NPM_TOKEN == 'true'
+        run: |
+          if git rev-parse "${{ steps.pkg.outputs.tag }}" >/dev/null 2>&1; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Create and push tag
+        if: env.HAS_NPM_TOKEN == 'true' && steps.check_tag.outputs.exists == 'false'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -a "${{ steps.pkg.outputs.tag }}" -m "Release ${{ steps.pkg.outputs.tag }}"
+          git push origin "${{ steps.pkg.outputs.tag }}"

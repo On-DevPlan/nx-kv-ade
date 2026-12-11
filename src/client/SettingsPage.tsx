@@ -86,7 +86,8 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
   };
 
   const last = status?.lastTrigger ?? null;
-  const triggers = status?.triggers ?? [];
+  // 老服务端（插件 server 还没重启）只回 lastTrigger；这时至少把最近一次显示出来。
+  const triggers = status?.triggers ?? (last ? [last] : []);
 
   return (
     <div className="kvade-page">
