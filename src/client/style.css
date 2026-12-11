@@ -1,0 +1,114 @@
+/* ADE 插件 UI —— 前缀 .kvade-，复用宿主 CSS 变量。
+   口径：黑白灰 + 线条按钮；不用渐变、不铺色块、不做岛屿。 */
+
+.kvade-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-height: 0;
+  /* 内容多时页内滚，不去猜视口高度 */
+  overflow: auto;
+  /* 左缘跟宿主内容区对齐 */
+  padding: 14px 20px 20px;
+  box-sizing: border-box;
+  color: var(--ink, #222);
+  font-size: 12.5px;
+}
+
+/* 页头：与宿主的页框口径一致（图标 + 标题 + 说明） */
+.kvade-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; flex: none; }
+.kvade-head .title-block { min-width: 0; flex: 1 1 280px; }
+.kvade-head h2 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: 0.2px; display: flex; align-items: center; gap: 7px; color: var(--ink, #16181C); }
+.kvade-sub { margin: 2px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--ink-2, #4B515A); }
+
+/* 卡片：只有 1px 描边，不铺底色 */
+.kvade-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line, #E4E2DC);
+  border-radius: 10px;
+}
+.kvade-card-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.kvade-card-head b { font-size: 13px; color: var(--ink, #222); }
+.kvade-muted { font-size: 11px; color: var(--mid, #8A8578); }
+
+/* 输入行 */
+.kvade-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.kvade-input {
+  flex: 1 1 320px;
+  min-width: 240px;
+  height: 30px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border: 1px solid var(--line, #E4E2DC);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink, #222);
+  font: inherit;
+  font-size: 12px;
+}
+.kvade-input:focus { outline: none; border-color: var(--mdw-accent-line, #B7D4C8); }
+
+/* 按钮：边框线条、内外同色、背景透明；hover 只加主题色浅阴影 */
+.kvade-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line, #E4E2DC);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-2, #4B515A);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.kvade-btn:hover:not(:disabled) {
+  color: var(--ink, #222);
+  border-color: var(--mdw-accent-line, #B7D4C8);
+  box-shadow: 0 2px 10px rgba(47, 111, 94, 0.13);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--mdw-accent, #2F6F5E) 14%, transparent);
+}
+.kvade-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.kvade-btn svg { display: block; }
+
+/* 状态表 */
+.kvade-meta { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; }
+.kvade-meta dt { font-size: 11px; color: var(--mid, #8A8578); }
+.kvade-meta dd { margin: 0; font-size: 11.5px; color: var(--ink-2, #4B515A); word-break: break-all; }
+
+/* 提示 / 报错：都是描边，不铺色块 */
+.kvade-error {
+  padding: 8px 10px;
+  border: 1px solid var(--danger, #B42318);
+  border-radius: 8px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--danger, #B42318);
+}
+.kvade-note {
+  padding: 8px 10px;
+  border: 1px solid var(--line, #E4E2DC);
+  border-radius: 8px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-2, #4B515A);
+}
+
+/* 步骤清单 */
+.kvade-steps {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--ink-2, #4B515A);
+}

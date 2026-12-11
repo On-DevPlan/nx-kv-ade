@@ -1,0 +1,77 @@
+{
+  "name": "nx-kv-ade",
+  "version": "0.1.0",
+  "description": "nx-kv 外部插件：工具区「领取任务」按钮——一键唤醒 Orca 里的 bot 去领 nx-kv 队列里的任务",
+  "keywords": [
+    "nx-kv",
+    "plugin",
+    "orca",
+    "task",
+    "claim"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/On-DevPlan/nx-kv-ade.git"
+  },
+  "homepage": "https://github.com/On-DevPlan/nx-kv-ade",
+  "bugs": {
+    "url": "https://github.com/On-DevPlan/nx-kv-ade/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "packageManager": "pnpm@10.33.0",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "nxkv": {
+    "api": "^1",
+    "server": "dist/server/index.js",
+    "client": "dist/client/client.js",
+    "style": "dist/client/style.css",
+    "icon": "assets/icon.svg",
+    "name": "ADE 领取",
+    "description": "工具区「领取任务」按钮：一键唤醒 Orca 里的 bot 去领 nx-kv 队列里的任务。",
+    "order": 50,
+    "defaultEnabled": true
+  },
+  "exports": {
+    "./server": {
+      "types": "./dist/server/index.d.ts",
+      "import": "./dist/server/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build:server": "tsc -p tsconfig.server.json && vite build --config vite.server.config.ts",
+    "build:client": "vite build --config vite.config.ts",
+    "build": "npm run build:server && npm run build:client && node scripts/copy-icon.mjs && node scripts/check-bundles.mjs",
+    "dev": "nx-kv plugin dev .",
+    "dev:check": "nx-kv plugin dev . --check",
+    "test": "node --import tsx --test tests/*.test.mjs",
+    "prepublishOnly": "npm run build && npm run test"
+  },
+  "peerDependencies": {
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.1.1",
+    "nx-kv": "^0.76.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vite": "^8.3.0"
+  }
+}

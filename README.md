@@ -1,0 +1,105 @@
+# nx-kv-ade
+
+nx-kv 的外部插件：在**工具区「更多」菜单**里放一颗「领取任务」按钮。
+点一下，插件就去打 Orca 的 webhook，唤醒 Orca 里的 bot——bot 会执行
+`nx-kv localtask pending` 并派 worker 去领取队列里的任务。
+
+闭环：**nx-kv 里点一下 → Orca 跑一轮 → bot 领任务**。
+
+## 功能
+
+- **工具区动作**：插件在主题页（dir / group）与任务编辑页的「更多」菜单里声明一颗「领取任务」按钮；
+  点击后宿主调插件的 `claim` RPC，插件在 **server 侧** POST 一次 Orca webhook。
+  - 走 server 侧而不是浏览器直连：浏览器会有跨域问题，插件 server 没有。
+  - 10 秒超时，失败时把状态码翻译成人话，交给宿主 toast。
+- **设置页**：独立插件页（`#/plugin/ade/settings`）+ 侧栏条目「ADE 领取」。
+  - webhook URL 输入框（默认 password 形态，可切「显示 / 隐藏」）+「保存」；
+  - 「测试触发」按钮：走同一条 claim 逻辑；
+  - 显示是否已配置、URL 末尾几位、保存时间、最近一次触发的时间与结果。
+- **URL 是密钥**：不写死在代码里、不进仓库；只存插件自有表，接口只回末尾 6 位。
+
+## 安装
+
+先在本仓库构建产物（`plugin add` 需要 `dist/`）：
+
+```powershell
+pnpm install
+pnpm build
+```
+
+再登记到 nx-kv：
+
+```powershell
+nx-kv plugin add "D:\a_js\js_proj\nx-kv-ade"
+nx-kv plugin list
+```
+
+登记后**重启 `nx-kv serve`**（插件在 serve 启动时加载，刷新面板不会生效），
+左侧栏出现「ADE 领取」入口。
+
+## 配置 webhook URL
+
+1. 在 Orca 里打开对应的**自动化卡片**，点「Copy URL」。
+2. 打开 nx-kv 面板左侧的「ADE 领取」（或直接进 `#/plugin/ade/settings`）。
+3. 把链接粘进输入框 → 「保存」。
+4. 点「测试触发」确认通；成功后回工具区「更多」菜单点「领取任务」。
+
+URL 存在宿主的插件自有表 `kvade_settings`（`key = 'webhook'`）里——
+即 `~/.nx-kv/nxkv.db`，**明文存放**。它是本机文件、权限与宿主库一致；
+但如果你把它当作真正的密钥，注意别把 `nxkv.db` 复制出去。
+
+## 开发
+
+```powershell
+pnpm install
+pnpm build      # tsc 类型检查 / 声明 + 打包 server（单文件 ESM）与 client（IIFE）
+pnpm test       # node:test + tsx：webhook 触发逻辑 + 插件 RPC
+pnpm dev        # = nx-kv plugin dev .：隔离存储 + 插件页 + RPC + 热刷新
+pnpm dev:check  # = nx-kv plugin dev . --check：清单 / 产物 / 加载 / RPC 契约检查
+```
+
+插件只依赖宿主提供的 `nx-kv/plugin-sdk` 与 `nx-kv/plugin-sdk/client`
+（插件生命周期 / UI 类型），构建期从 npm 安装宿主包，构建时会被内联进产物，
+所以发布出去的包不依赖宿主版本，运行期只要求宿主 API 版本匹配（`nxkv.api = "^1"`）。
+
+本地联调宿主未发布的新改动时，可临时改成 `file:` 依赖指向宿主仓库：
+
+```json
+{ "devDependencies": { "nx-kv": "file:../nx-kv" } }
+```
+
+此时宿主仓库需先构建 SDK（`cd ..\nx-kv` → `pnpm run build:packages`），再回到本仓库安装。
+
+### 宿主契约：`toolbar` 生命周期点
+
+宿主的 SDK 类型改动可能还没发布到 npm，所以本仓库在 `src/server/types.ts` 里
+**按契约原样补了一份** `PluginToolbarAction`（不因为类型缺失就改契约）：
+
+```ts
+export interface PluginToolbarAction {
+  id: string;
+  label: string;
+  description?: string;
+  icon?: string;
+  scopes: Array<'topic' | 'task'>;
+  rpc: string;
+}
+```
+
+运行时以对象形状为准。宿主点击时 `POST /api/plugins/rpc`，
+参数 `{ pluginId, method, params: {}, ctx }`，`method` 就是声明里的 `rpc`；
+RPC 返回 `{ message }` 时宿主 toast 这段文案，抛错时 toast 错误信息。
+
+## 目录
+
+```
+assets/icon.svg        插件图标（包内 SVG，宿主按 /plugins/ade/assets/icon.svg 发）
+scripts/               构建后处理：复制图标 + 断言产物不引用宿主包
+src/client/            UI 半侧：设置页 + 侧栏条目注册（IIFE）
+src/server/            服务半侧：toolbar 声明、claim RPC、存储（单文件 ESM）
+tests/                 node:test 用例（webhook 触发 + 插件 RPC）
+```
+
+## License
+
+MIT
