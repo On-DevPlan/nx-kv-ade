@@ -7,10 +7,14 @@ export interface WebhookStatus {
   masked: string;
   updatedAt: number;
   lastTrigger: TriggerRecord | null;
+  /** 触发历史（新→旧）。 */
+  triggers: TriggerRecord[];
 }
 
 /** 最近一次触发结果。 */
 export interface TriggerRecord {
+  /** 流水表行号（列表 key 用它，别用数组下标）。 */
+  id?: number;
   at: number;
   ok: boolean;
   message: string;

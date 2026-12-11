@@ -3,16 +3,28 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAdePlugin, TOOLBAR_ACTIONS } from '../src/server/index.ts';
 
-/** 内存版 PluginDb：只实现本插件用到的三条 SQL。 */
+/** 内存版 PluginDb：实现本插件用到的两类表（settings / triggers）。 */
 function fakeDb() {
   const rows = new Map();
+  const triggers = [];
   return {
     path: ':memory:',
+    /** 塞一条 kvade_settings 记录（迁移测试用）。 */
+    seedSetting(key, value) {
+      rows.set(String(key), { value: String(value), updated_at: 0 });
+    },
     exec() {},
     all(sql, params = []) {
       if (/SELECT value FROM kvade_settings/.test(sql)) {
         const row = rows.get(String(params[0]));
         return row ? [{ value: row.value }] : [];
+      }
+      if (/SELECT id, at, ok, message FROM kvade_triggers/.test(sql)) {
+        // 存储层按 at DESC, id DESC 排；这里按写入顺序倒着给。
+        return triggers
+          .map((t, i) => ({ id: i + 1, at: t.at, ok: t.ok, message: t.message, i }))
+          .sort((a, b) => (a.at === b.at ? b.i - a.i : b.at - a.at))
+          .map(({ id, at, ok, message }) => ({ id, at, ok, message }));
       }
       return [];
     },
@@ -23,6 +35,15 @@ function fakeDb() {
       }
       if (/DELETE FROM kvade_settings/i.test(sql)) {
         rows.delete(String(params[0]));
+        return { changes: 1 };
+      }
+      if (/INSERT INTO kvade_triggers/i.test(sql)) {
+        triggers.push({ at: Number(params[0]), ok: Number(params[1]), message: String(params[2]) });
+        return { changes: 1 };
+      }
+      if (/DELETE FROM kvade_triggers/i.test(sql)) {
+        // 保留最近 50 条（存储层的裁剪规则）。
+        while (triggers.length > 50) triggers.shift();
         return { changes: 1 };
       }
       return { changes: 0 };
@@ -109,6 +130,35 @@ describe('claim rpc', () => {
     assert.equal(status.configured, false);
   });
 
+  test('触发历史按时间倒序列出：成功与失败都留痕', async () => {
+    let call = 0;
+    const plugin = pluginWith(async () => {
+      call += 1;
+      if (call === 1) return { ok: true, status: 200, text: async () => 'ok' };
+      return { ok: false, status: 500, statusText: 'Internal Server Error', text: async () => 'boom' };
+    });
+    const ctx = fakeCtx();
+    await plugin.rpc.setWebhook(ctx, { url: URL_OK });
+    await plugin.rpc.claim(ctx, {});
+    await assert.rejects(() => plugin.rpc.claim(ctx, {}), /返回 500/);
+
+    const status = await plugin.rpc.getWebhook(ctx);
+    assert.equal(status.triggers.length, 2);
+    assert.equal(status.triggers[0].ok, false, '最近一次在前');
+    assert.match(status.triggers[0].message, /500/);
+    assert.equal(status.triggers[1].ok, true);
+    assert.equal(status.lastTrigger.at, status.triggers[0].at, 'lastTrigger 就是历史第一条');
+  });
+
+  test('没触发过时历史是空的', async () => {
+    const plugin = pluginWith(async () => ({ ok: true, status: 200 }));
+    const ctx = fakeCtx();
+    await plugin.rpc.setWebhook(ctx, { url: URL_OK });
+    const status = await plugin.rpc.getWebhook(ctx);
+    assert.deepEqual(status.triggers, []);
+    assert.equal(status.lastTrigger, null);
+  });
+
   test('clearWebhook 后回到未配置状态', async () => {
     const plugin = pluginWith(async () => ({ ok: true, status: 200 }));
     const ctx = fakeCtx();
@@ -116,5 +166,36 @@ describe('claim rpc', () => {
     const status = await plugin.rpc.clearWebhook(ctx);
     assert.equal(status.configured, false);
     assert.equal(status.masked, '');
+  });
+});
+
+describe('存储迁移', () => {
+  test('v1 的 last_trigger 搬进 v2 的触发流水表', async () => {
+    const plugin = pluginWith(async () => ({ ok: true, status: 200 }));
+    const ctx = fakeCtx();
+    ctx.storage.seedSetting(
+      'last_trigger',
+      JSON.stringify({ at: 1_700_000_000_000, ok: true, message: 'HTTP 200' }),
+    );
+    const to = plugin.migrateStorage(ctx.storage, 1);
+    assert.equal(to, 2);
+
+    const status = await plugin.rpc.getWebhook(ctx);
+    assert.equal(status.triggers.length, 1, '老触发记录不该丢');
+    assert.equal(status.triggers[0].at, 1_700_000_000_000);
+    assert.equal(status.triggers[0].ok, true);
+    assert.equal(status.lastTrigger.message, 'HTTP 200');
+  });
+
+  test('已经是 v2 时不重复搬', async () => {
+    const plugin = pluginWith(async () => ({ ok: true, status: 200 }));
+    const ctx = fakeCtx();
+    ctx.storage.seedSetting(
+      'last_trigger',
+      JSON.stringify({ at: 1_700_000_000_000, ok: true, message: 'HTTP 200' }),
+    );
+    plugin.migrateStorage(ctx.storage, 2);
+    const status = await plugin.rpc.getWebhook(ctx);
+    assert.equal(status.triggers.length, 0, 'v2 不该再从旧键搬一次');
   });
 });

@@ -1,6 +1,7 @@
-// ADE 插件设置页：配置 Orca webhook URL + 测试触发 + 看最近一次结果。
+// ADE 插件设置页：配置 Orca webhook URL + 发送 + 看触发历史。
 //
-// URL 是密钥：输入框默认 password 形态，页面上只回显末尾几位。
+// URL 是密钥：输入框用普通文本框（不用 password —— 浏览器会乱自动填充且清不掉），
+// 页面上其它地方只回显末尾几位。
 import { useCallback, useEffect, useState } from 'react';
 import type { PluginClientApi } from 'nx-kv/plugin-sdk/client';
 import type { ClaimResult, WebhookStatus } from './types.js';
@@ -9,7 +10,6 @@ import { errText, fmtTime } from './utils.js';
 export default function SettingsPage({ api }: { api: PluginClientApi }) {
   const [status, setStatus] = useState<WebhookStatus | null>(null);
   const [url, setUrl] = useState('');
-  const [reveal, setReveal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
@@ -45,7 +45,6 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
       const next = await api.rpc<WebhookStatus>('setWebhook', { url: value });
       setStatus(next);
       setUrl('');
-      setReveal(false);
       setNote('已保存 webhook URL');
     } catch (e) {
       setError(errText(e));
@@ -62,7 +61,6 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
       const next = await api.rpc<WebhookStatus>('clearWebhook');
       setStatus(next);
       setUrl('');
-      setReveal(false);
       setNote('已清除 webhook URL');
     } catch (e) {
       setError(errText(e));
@@ -71,7 +69,8 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
     }
   };
 
-  const test = async () => {
+  /** 发送一次领取请求（就是工具区那颗「领取任务」按钮做的事）。 */
+  const send = async () => {
     setBusy(true);
     setError('');
     setNote('');
@@ -87,6 +86,7 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
   };
 
   const last = status?.lastTrigger ?? null;
+  const triggers = status?.triggers ?? [];
 
   return (
     <div className="kvade-page">
@@ -105,34 +105,26 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
       <section className="kvade-card">
         <div className="kvade-card-head">
           <b>Orca webhook</b>
-          <span className="kvade-muted">
-            {status?.configured ? '已配置' : '未配置'}
-          </span>
+          <span className="kvade-muted">{status?.configured ? '已存在' : '未配置'}</span>
         </div>
 
         <div className="kvade-row">
+          {/* 普通文本框：password 形态会被浏览器自动填充且清不掉 */}
           <input
             className="kvade-input"
-            type={reveal ? 'text' : 'password'}
+            type="text"
             value={url}
             spellCheck={false}
             autoComplete="off"
+            autoCorrect="off"
+            data-lpignore="true"
+            data-1p-ignore="true"
             placeholder="粘贴 Orca 自动化卡片的 Copy URL"
             onChange={(e) => setUrl(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') void save();
             }}
           />
-          <button
-            type="button"
-            className="kvade-btn"
-            title={reveal ? '隐藏 URL' : '显示 URL'}
-            aria-pressed={reveal}
-            onClick={() => setReveal((v) => !v)}
-          >
-            {icon(reveal ? 'x' : 'eye', 13)}
-            <span>{reveal ? '隐藏' : '显示'}</span>
-          </button>
         </div>
 
         <div className="kvade-row">
@@ -143,12 +135,12 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
           <button
             type="button"
             className="kvade-btn"
-            onClick={() => void test()}
+            onClick={() => void send()}
             disabled={busy || !status?.configured}
-            title={status?.configured ? '按当前 URL 触发一次' : '先保存 webhook URL'}
+            title={status?.configured ? '按当前 URL 发送一次领取请求' : '先保存 webhook URL'}
           >
             {icon('send', 13)}
-            <span>{busy ? '触发中…' : '测试触发'}</span>
+            <span>{busy ? '发送中…' : '发送'}</span>
           </button>
           <button
             type="button"
@@ -175,6 +167,28 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
         </dl>
       </section>
 
+      <section className="kvade-card">
+        <div className="kvade-card-head">
+          <b>触发记录</b>
+          <span className="kvade-muted">{triggers.length} 条</span>
+        </div>
+        {triggers.length ? (
+          <ul className="kvade-triggers">
+            {triggers.map((item, index) => (
+              <li key={item.id ?? `${item.at}-${index}`} className="kvade-trigger">
+                <span className="kvade-trigger-time">{fmtTime(item.at)}</span>
+                <span className={`kvade-trigger-state ${item.ok ? 'ok' : 'bad'}`}>
+                  {item.ok ? '成功' : '失败'}
+                </span>
+                <span className="kvade-trigger-msg">{item.message}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="kvade-muted">还没触发过</div>
+        )}
+      </section>
+
       {error ? <div className="kvade-error">{error}</div> : null}
       {note ? <div className="kvade-note">{note}</div> : null}
 
@@ -185,7 +199,7 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
         <ol className="kvade-steps">
           <li>在 Orca 里打开对应的自动化卡片，点「Copy URL」。</li>
           <li>把链接粘到上面的输入框，点「保存」。</li>
-          <li>回到 nx-kv 面板，工具区「更多」菜单里点「领取任务」。</li>
+          <li>回到 nx-kv 面板，工具区「更多」菜单里点「领取任务」（或在这里点「发送」）。</li>
         </ol>
       </section>
     </div>

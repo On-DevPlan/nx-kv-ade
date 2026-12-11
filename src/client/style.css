@@ -112,3 +112,27 @@
   line-height: 1.7;
   color: var(--ink-2, #4B515A);
 }
+
+/* 触发记录列表：描边分隔，不铺色块 */
+.kvade-triggers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  max-height: 220px;
+  overflow: auto;
+}
+.kvade-trigger {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line, #E4E2DC);
+  font-size: 11.5px;
+}
+.kvade-trigger:last-child { border-bottom: 0; }
+.kvade-trigger-time { flex: none; color: var(--mid, #8A8578); font-family: ui-monospace, Consolas, monospace; font-size: 11px; }
+.kvade-trigger-state { flex: none; color: var(--mid, #8A8578); }
+.kvade-trigger-state.bad { color: var(--danger, #B42318); }
+.kvade-trigger-msg { flex: 1; min-width: 0; color: var(--ink-2, #4B515A); word-break: break-all; }

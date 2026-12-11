@@ -1,16 +1,22 @@
-// 插件自有存储：webhook URL 与最近一次触发结果。
+// 插件自有存储：webhook URL 与每次触发的历史。
 //
-// 落在宿主的 PluginDb（ctx.storage）里，单独一张 kvade_settings 表；
+// 落在宿主的 PluginDb（ctx.storage）里：kvade_settings 存 webhook URL，
+// kvade_triggers 存触发流水（一条一行，只留最近若干条）。
 // 前缀 kvade_ 是为了不和别的插件 / 宿主自己的表撞名。
 import type { PluginDb } from 'nx-kv/plugin-sdk';
 import type { TriggerRecord, WebhookStatus } from './types.js';
 
 const TABLE = 'kvade_settings';
+const TRIGGERS_TABLE = 'kvade_triggers';
 const KEY_WEBHOOK = 'webhook';
+/** v1 用的键：最近一次触发。v2 起改为 kvade_triggers 流水表。 */
 const KEY_TRIGGER = 'last_trigger';
 
+/** 触发历史最多留多少条（设置页要列出来，但别无限长）。 */
+export const TRIGGER_HISTORY_MAX = 50;
+
 /** 建插件自有表（首次激活时由宿主调用）。 */
-export function migrateStorage(db: PluginDb, _fromVersion: number): number {
+export function migrateStorage(db: PluginDb, fromVersion: number): number {
   db.exec(
     'CREATE TABLE IF NOT EXISTS ' +
       TABLE +
@@ -20,7 +26,37 @@ export function migrateStorage(db: PluginDb, _fromVersion: number): number {
       'updated_at INTEGER NOT NULL' +
       ')',
   );
-  return 1;
+  db.exec(
+    'CREATE TABLE IF NOT EXISTS ' +
+      TRIGGERS_TABLE +
+      ' (' +
+      'id INTEGER PRIMARY KEY AUTOINCREMENT, ' +
+      'at INTEGER NOT NULL, ' +
+      'ok INTEGER NOT NULL, ' +
+      'message TEXT NOT NULL' +
+      ')',
+  );
+  if (fromVersion < 2) migrateLegacyTrigger(db);
+  return 2;
+}
+
+/**
+ * v1 把最近一次触发存在 kvade_settings 的 last_trigger 键里，
+ * v2 改成 kvade_triggers 流水表——升级时把那条搬过去，别让老用户丢历史。
+ */
+function migrateLegacyTrigger(db: PluginDb): void {
+  const raw = readRaw(db, KEY_TRIGGER);
+  if (!raw) return;
+  try {
+    const row = JSON.parse(raw) as { at?: unknown; ok?: unknown; message?: unknown };
+    db.run(
+      'INSERT INTO ' + TRIGGERS_TABLE + '(at, ok, message) VALUES (?, ?, ?)',
+      [Number(row.at) || 0, row.ok ? 1 : 0, String(row.message ?? '')],
+    );
+    removeRaw(db, KEY_TRIGGER);
+  } catch {
+    // 老数据格式不对就留着，不打断迁移。
+  }
 }
 
 function readRaw(db: PluginDb, key: string): string {
@@ -70,23 +106,40 @@ export function clearWebhook(db: PluginDb): void {
   removeRaw(db, KEY_WEBHOOK);
 }
 
-/** 最近一次触发结果。 */
-export function readTrigger(db: PluginDb): TriggerRecord | null {
-  const raw = readRaw(db, KEY_TRIGGER);
-  if (!raw) return null;
+/** 触发历史（新→旧）。 */
+export function readTriggers(db: PluginDb, limit = TRIGGER_HISTORY_MAX): TriggerRecord[] {
   try {
-    const row = JSON.parse(raw) as { at?: unknown; ok?: unknown; message?: unknown };
-    return {
+    const rows = db.all(
+      'SELECT id, at, ok, message FROM ' +
+        TRIGGERS_TABLE +
+        ' ORDER BY at DESC, id DESC LIMIT ' +
+        Math.max(1, Number(limit) || TRIGGER_HISTORY_MAX),
+    );
+    return (rows || []).map((row: Record<string, unknown>) => ({
+      id: Number(row.id) || 0,
       at: Number(row.at) || 0,
-      ok: !!row.ok,
+      ok: Number(row.ok) === 1,
       message: String(row.message ?? ''),
-    };
+    }));
   } catch {
-    return null;
+    return [];
   }
 }
 
-/** 记一次触发结果（成功失败都记，设置页要显示）。 */
+/** 记一次触发结果（成功失败都记，设置页要列出来）。 */
 export function writeTrigger(db: PluginDb, record: TriggerRecord): void {
-  writeRaw(db, KEY_TRIGGER, JSON.stringify(record));
+  db.run(
+    'INSERT INTO ' + TRIGGERS_TABLE + '(at, ok, message) VALUES (?, ?, ?)',
+    [record.at, record.ok ? 1 : 0, record.message],
+  );
+  // 只留最近若干条，别把库撑大。
+  db.run(
+    'DELETE FROM ' +
+      TRIGGERS_TABLE +
+      ' WHERE id NOT IN (SELECT id FROM ' +
+      TRIGGERS_TABLE +
+      ' ORDER BY at DESC, id DESC LIMIT ' +
+      TRIGGER_HISTORY_MAX +
+      ')',
+  );
 }

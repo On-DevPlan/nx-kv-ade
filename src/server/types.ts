@@ -64,10 +64,14 @@ export interface WebhookStatus {
   updatedAt: number;
   /** 最近一次触发结果（没有则 null）。 */
   lastTrigger: TriggerRecord | null;
+  /** 触发历史（新→旧；设置页要列出来）。 */
+  triggers: TriggerRecord[];
 }
 
 /** 最近一次触发的结果。 */
 export interface TriggerRecord {
+  /** 流水表行号（读出来才有；写入时还没有）。 */
+  id?: number;
   at: number;
   ok: boolean;
   message: string;

@@ -15,7 +15,7 @@ import {
 import {
   clearWebhook as clearWebhookRow,
   migrateStorage as migrateStorageTable,
-  readTrigger,
+  readTriggers,
   readWebhook,
   writeTrigger,
   writeWebhook,
@@ -23,8 +23,8 @@ import {
 import type { AdePlugin, PluginDeps, PluginToolbarAction, TriggerRecord, WebhookStatus } from './types.js';
 
 export const PLUGIN_ID = 'ade';
-export const PLUGIN_VERSION = '0.1.0';
-export const STORAGE_VERSION = 1;
+export const PLUGIN_VERSION = '0.2.0';
+export const STORAGE_VERSION = 2;
 
 /** 工具区动作：宿主把它放进「更多」菜单，点击时调 rpc 'claim'。 */
 export const TOOLBAR_ACTIONS: PluginToolbarAction[] = [
@@ -45,11 +45,13 @@ function errText(e: unknown): string {
 /** 当前 webhook 状态（不含完整 URL）。 */
 function statusOf(ctx: PluginContext): WebhookStatus {
   const { url, updatedAt } = readWebhook(ctx.storage);
+  const triggers = readTriggers(ctx.storage);
   return {
     configured: !!url,
     masked: url ? maskUrl(url) : '',
     updatedAt,
-    lastTrigger: readTrigger(ctx.storage),
+    lastTrigger: triggers[0] ?? null,
+    triggers,
   };
 }
 
@@ -127,7 +129,7 @@ export function createAdePlugin(deps: PluginDeps = {}): AdePlugin {
         return statusOf(ctx);
       },
 
-      /** 触发领取：宿主工具区按钮与设置页「测试触发」走同一条路。 */
+      /** 触发领取：宿主工具区按钮与设置页「发送」走同一条路。 */
       async claim(ctx) {
         return runClaim(ctx, deps);
       },
