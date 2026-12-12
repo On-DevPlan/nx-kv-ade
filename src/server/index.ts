@@ -65,8 +65,7 @@ async function runClaim(ctx: PluginContext, deps: PluginDeps): Promise<{ message
 
   const at = deps.now ? deps.now() : Date.now();
   try {
-    // 工具区按钮的 ctx 带 cwd 与被点任务号；设置页发送按钮的 ctx 没有，保持原 payload。
-    const res = await triggerWebhook(url, deps, { cwd: ctx?.cwd, taskId: ctx?.location?.taskId });
+    const res = await triggerWebhook(url, deps);
     const record: TriggerRecord = { at, ok: true, message: `HTTP ${res.status}` };
     writeTrigger(ctx.storage, record);
     return { message: CLAIM_OK_MESSAGE };
