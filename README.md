@@ -55,6 +55,18 @@ v0.1.0 把「最近一次触发」存在 `kvade_settings` 的 `last_trigger` 键
 升级到 v0.2.0 会自动搬进新表，不丢历史；v0.3.0 把这次补搬改成**幂等且无条件**
 （每次激活都跑一次，搬完即删旧键），老服务端因此也不会丢那条历史。
 
+## Bot 灵魂随插件分发（SOUL.md）
+
+webhook 唤醒的 bot（如 Orca 的 `nx-kv-claim`）需要一套领取流程 + 命令速查 + 记忆协议，
+这就是 bot 的「灵魂」。本仓库根目录的 **`SOUL.md` 是灵魂正本**，随插件版本演进：
+
+- **Orca 端只留薄指针**：bot 家目录的 `SOUL.md` 写两行路径（安装副本 / 开发 clone），
+  每次唤醒先读正本、以正本为准；两处都读不到时按指针里的一段最小流程兜底。
+- **统一配置**：插件升级（重启 `nx-kv serve` 重载安装副本后），灵魂即随之更新，
+  Orca 端不用再改；soul 与 memory 的规则都收敛在插件这一处。
+- webhook payload 固定 `{action, source}` 无点击上下文——bot 一次接多个任务并行跑，
+  灵魂里写的是「全量扫描 + 按可领数并行派 worker」的语义。
+
 ## 开发
 
 ```powershell
@@ -105,6 +117,7 @@ scripts/               构建后处理：复制图标 + 断言产物不引用宿
 src/client/            UI 半侧：设置页 + 侧栏条目注册（IIFE）
 src/server/            服务半侧：toolbar 声明、claim RPC、存储（单文件 ESM）
 tests/                 node:test 用例（webhook 触发 + 插件 RPC）
+SOUL.md                bot 灵魂正本：Orca 端 bot 读它形成领取流程/命令速查/记忆协议
 ```
 
 ## License
