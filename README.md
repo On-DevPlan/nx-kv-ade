@@ -1,10 +1,10 @@
 # nx-kv-ade
 
 nx-kv 的外部插件：在**工具区「更多」菜单**里放一颗「领取任务」按钮。
-点一下，插件先取一份 `localtask pending`，把「能领到哪些 cwd / 哪些任务」连同固定 SOP
-一起塞进 webhook 消息，再打 Orca 的 webhook 唤醒 bot——bot 不用再自己扫一遍队列。
+点一下，插件先取一份 `localtask pending`，把「要领取哪些目录」和给 bot 的提示词逐字
+塞进 webhook 消息，再打 Orca 的 webhook 唤醒 bot——bot 不用再自己扫一遍队列。
 
-闭环：**nx-kv 里点一下 → 消息体带 pending 与 SOP → Orca 跑一轮 → bot 领任务**。
+闭环：**nx-kv 里点一下 → 消息体带待领取清单与提示词 → Orca 跑一轮 → bot 领任务**。
 
 ## 功能
 
@@ -18,16 +18,21 @@ nx-kv 的外部插件：在**工具区「更多」菜单**里放一颗「领取�
     "action": "claim", "source": "nx-kv-ade", "at": 1700000000000,
     "pending": { "total": 2, "tasks": [...], "claimedTotal": 1, "claimed": [...] },
     "cwds": [{ "cwd": "D:\\work\\p1", "label": "p1", "ready": 1, "blocked": 0, "tasks": [...] }],
-    "sop": "1. 先回执正在跑的任务…\n2. 按目录领活…\n3. 干完立刻 localtask done…",
-    "message": "可领 2 条 / 共 2 条待领取（1 个目录），正在跑 1 条"
+    "prompt": "待领取：1 个目录 / 1 条可领\n- D:\\work\\p1（1 条可领）\n  nx-kv localtask get --cwd \"D:\\work\\p1\"\n\n正在跑：1 条\n（提醒：…别重复领，也不用替它们 done）\n- #6 @ D:\\work\\p1\n\n做法：…",
+    "message": "可领 1 条 / 共 1 条待领取（1 个目录），正在跑 1 条"
   }
   ```
+  `prompt` 就是给 bot 的提示词正文，**逐字进消息体**。
   取 pending 失败时仍触发 webhook（`pending: null` + 原因写进 `message`），
   Orca 侧的 bot 自己再扫一遍队列即可——pending 数据是「省一次扫描」的增强，不是前提。
-- **设置页**：独立插件页（`#/plugin/ade/settings`）+ 侧栏条目「ADE 领取」。
+- **设置页**：独立插件页（`#/plugin/ade/settings`）+ 侧栏条目「ADE 领取」。四块内容：
   - webhook URL 输入框（**普通文本框**，不用 password 形态——浏览器会自动填充且清不掉）+「保存」；
-  - **触发时会带上什么**：按 cwd 分组列出可领任务、被挡条数、正在跑的任务，以及随消息发的固定 SOP
-    （走 `preview` RPC，数据来自宿主 `GET /api/localtasks/pending`）；宿主没起来时显示原因 + 「刷新」；
+  - **要领取的目录**：按 cwd 分组列出可领条数、被挡条数与任务明细（走 `preview` RPC，
+    数据来自宿主 `GET /api/localtasks/pending`）；宿主没起来时显示原因 + 「刷新」；
+  - **正在跑 N 条**：**只是提醒**——这些活儿已经有人在干，提醒的作用是「别重复领」，
+    不是让 bot 去替别人 `localtask done`；
+  - **发给 ADE 的提示词**：整块长字符串，与 webhook 消息体里的 `prompt` **逐字一致**，
+    方便对着看「它到底会收到什么」；
   - 「发送」按钮：走同一条 claim 逻辑，真的发一次 webhook；
   - 「触发记录」列表：每次触发（成功与失败都记）的时间、结果与消息，只留最近 50 条。
 - **URL 是密钥**：不写死在代码里、不进仓库；只存插件自有表，接口只回末尾 6 位。

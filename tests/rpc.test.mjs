@@ -126,7 +126,7 @@ describe('claim rpc', () => {
     await assert.rejects(() => plugin.rpc.claim(ctx, {}), /还没配置 webhook URL/);
   });
 
-  test('配好 URL 且返回 2xx 时成功，消息体带上 pending 数据与 SOP', async () => {
+  test('配好 URL 且返回 2xx 时成功，消息体带上 pending 数据与提示词', async () => {
     const { calls, fetchImpl } = routedFetch({ pendingBody: pendingBody() });
     const plugin = pluginWith(fetchImpl);
     const ctx = fakeCtx();
@@ -144,8 +144,8 @@ describe('claim rpc', () => {
     assert.equal(body.pending.tasks.length, 2);
     assert.equal(body.pending.claimedTotal, 1);
     assert.deepEqual(body.cwds.map((g) => g.cwd).sort(), ['D:\\work\\p1', 'D:\\work\\p2']);
-    assert.match(body.sop, /localtask done/);
-    assert.match(body.sop, /localtask get/);
+    assert.match(body.prompt, /待领取：2 个目录 \/ 2 条可领/);
+    assert.match(body.prompt, /localtask get --cwd/);
 
     const status = await plugin.rpc.getWebhook(ctx);
     assert.equal(status.configured, true);
@@ -153,6 +153,21 @@ describe('claim rpc', () => {
     assert.ok(status.updatedAt > 0);
     assert.equal(status.lastTrigger.ok, true);
     assert.match(status.lastTrigger.message, /可领 2 条/);
+  });
+
+  test('正在跑的任务只是提醒：提示词里不出现让 bot 去 done 的指令', async () => {
+    const { calls, fetchImpl } = routedFetch({ pendingBody: pendingBody() });
+    const plugin = pluginWith(fetchImpl);
+    const ctx = fakeCtx();
+    await plugin.rpc.setWebhook(ctx, { url: URL_OK });
+    await plugin.rpc.claim(ctx, {});
+
+    const post = calls.find((c) => c.init?.method === 'POST');
+    const body = JSON.parse(post.init.body);
+    // 提醒「别重复领」在，但**不能**指示 bot 去替别人 done 正在跑的任务。
+    assert.match(body.prompt, /正在跑：1 条/);
+    assert.match(body.prompt, /别重复领/);
+    assert.doesNotMatch(body.prompt, /localtask done --cwd/);
   });
 
   test('取不到 pending 仍触发 webhook，消息体写明原因', async () => {
@@ -237,7 +252,7 @@ describe('claim rpc', () => {
 });
 
 describe('preview rpc', () => {
-  test('按 cwd 分组，并给出随消息发的 SOP', async () => {
+  test('按 cwd 分组，并给出随消息发的提示词', async () => {
     const { fetchImpl } = routedFetch({ pendingBody: pendingBody() });
     const plugin = pluginWith(fetchImpl);
     const out = await plugin.rpc.preview(fakeCtx(), {});
@@ -249,8 +264,22 @@ describe('preview rpc', () => {
     const p1 = out.groups.find((g) => g.cwd === 'D:\\work\\p1');
     assert.equal(p1.label, 'p1');
     assert.equal(p1.ready, 1);
-    assert.match(out.sop, /localtask done --cwd "D:\\work\\p1" --id 6/);
-    assert.match(out.sop, /localtask get --cwd "D:\\work\\p2"/);
+    assert.match(out.prompt, /localtask get --cwd "D:\\work\\p2"/);
+    assert.match(out.prompt, /待领取：2 个目录/);
+    assert.match(out.prompt, /正在跑：1 条/);
+  });
+
+  test('预览的提示词与触发时发出的逐字一致', async () => {
+    const { calls, fetchImpl } = routedFetch({ pendingBody: pendingBody() });
+    const plugin = pluginWith(fetchImpl);
+    const ctx = fakeCtx();
+    const preview = await plugin.rpc.preview(ctx, {});
+    await plugin.rpc.setWebhook(ctx, { url: URL_OK });
+    await plugin.rpc.claim(ctx, {});
+
+    const post = calls.find((c) => c.init?.method === 'POST');
+    const body = JSON.parse(post.init.body);
+    assert.equal(body.prompt, preview.prompt);
   });
 
   test('宿主取不到时返回 ok=false + 原因，不抛错', async () => {

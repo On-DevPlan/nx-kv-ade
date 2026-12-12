@@ -53,7 +53,7 @@ export interface PreviewClaimed {
   claimedByName: string;
 }
 
-/** preview rpc 的返回：触发时会拿到哪些 cwd / 任务，以及随消息发的 SOP。 */
+/** preview rpc 的返回：触发时会拿到哪些 cwd / 任务，以及随消息发的提示词正文。 */
 export interface PendingPreview {
   ok: boolean;
   error: string;
@@ -63,5 +63,6 @@ export interface PendingPreview {
   claimedTotal: number;
   groups: PreviewGroup[];
   claimed: PreviewClaimed[];
-  sop: string;
+  /** 发给 ADE 的提示词正文（逐字进 webhook 消息体） */
+  prompt: string;
 }

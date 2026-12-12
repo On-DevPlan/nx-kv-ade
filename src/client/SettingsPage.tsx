@@ -44,7 +44,7 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
         claimedTotal: 0,
         groups: [],
         claimed: [],
-        sop: '',
+        prompt: '',
       });
     }
   }, [api]);
@@ -127,7 +127,7 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
           </h2>
           <p className="kvade-sub">
             在 nx-kv 工具区的「更多」菜单里点「领取任务」，插件会先取一份 localtask pending，
-            把「能领到哪些 cwd 与任务」连同固定 SOP 一起塞进 webhook 消息，再唤醒 Orca 里的 bot。
+            把「要领取哪些目录」和给 bot 的提示词逐字塞进 webhook 消息，再唤醒 Orca 里的 bot。
           </p>
         </div>
       </div>
@@ -199,10 +199,10 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
 
       <section className="kvade-card">
         <div className="kvade-card-head">
-          <b>触发时会带上什么</b>
+          <b>要领取的目录</b>
           <span className="kvade-muted">
             {preview?.ok
-              ? `${preview.total} 条待领取 · ${preview.groups.length} 个目录 · 正在跑 ${preview.claimedTotal} 条`
+              ? `${preview.groups.length} 个目录 · ${preview.groups.reduce((n, g) => n + g.ready, 0)} 条可领`
               : '取不到 localtask pending'}
           </span>
           <button
@@ -250,37 +250,44 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
           </ul>
         ) : null}
 
-        {preview?.ok && preview.claimed.length ? (
-          <div className="kvade-claimed">
-            <div className="kvade-claimed-head">
-              <b>正在跑 {preview.claimedTotal} 条</b>
-              <span className="kvade-muted">先回执再领新的，别忘 localtask done</span>
-            </div>
-            <ul className="kvade-group-tasks">
-              {preview.claimed.map((t) => (
-                <li key={`claimed-${t.cwd}-${t.id}`} className="kvade-group-task">
-                  <span className="kvade-dot running" />
-                  <span className="kvade-task-id">#{t.id}</span>
-                  <span className="kvade-task-title">{t.title}</span>
-                  <span className="kvade-muted">
-                    {t.claimedByName || t.claimedAt || ''}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-
-        {preview?.ok && preview.sop ? (
-          <details className="kvade-sop">
-            <summary>随消息一起发的固定 SOP</summary>
-            <pre>{preview.sop}</pre>
-          </details>
-        ) : null}
-
         {preview?.ok && preview.baseUrl ? (
           <div className="kvade-muted">取数来源：{preview.baseUrl}</div>
         ) : null}
+      </section>
+
+      <section className="kvade-card">
+        <div className="kvade-card-head">
+          <b>正在跑 {preview?.claimedTotal ?? 0} 条</b>
+          <span className="kvade-muted">只是提醒：这些已经有人在跑了，别重复领，也不用替它们 done</span>
+        </div>
+        {preview?.ok && preview.claimed.length ? (
+          <ul className="kvade-group-tasks">
+            {preview.claimed.map((t) => (
+              <li key={`claimed-${t.cwd}-${t.id}`} className="kvade-group-task">
+                <span className="kvade-dot running" />
+                <span className="kvade-task-id">#{t.id}</span>
+                <span className="kvade-task-title">{t.title}</span>
+                <span className="kvade-muted">
+                  {t.claimedByName || t.claimedAt || ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="kvade-muted">没有正在跑的任务。</div>
+        )}
+      </section>
+
+      <section className="kvade-card">
+        <div className="kvade-card-head">
+          <b>发给 ADE 的提示词</b>
+          <span className="kvade-muted">触发时逐字进 webhook 消息体</span>
+        </div>
+        {preview?.ok && preview.prompt ? (
+          <pre className="kvade-prompt">{preview.prompt}</pre>
+        ) : (
+          <div className="kvade-muted">取数成功后才显示。</div>
+        )}
       </section>
 
       <section className="kvade-card">

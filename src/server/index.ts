@@ -2,7 +2,7 @@
 //
 // 插件只做一件事：把「点一下」翻译成一次对 Orca webhook 的 POST，
 // 让 Orca 里的 bot 醒来去领 nx-kv 队列里的任务。触发前先取一份 localtask pending，
-// 把「能领到哪些 cwd / 哪些任务」和固定 SOP 一起塞进消息体——bot 不用再扫一遍队列。
+// 把「要领取哪些 cwd / 哪些任务」和给 bot 的提示词逐字塞进消息体——bot 不用再扫一遍队列。
 // webhook URL 是密钥：只写进插件自有表，回给前端时只给末尾几位。
 import { dirname } from 'node:path';
 import { definePlugin, paramsOf } from 'nx-kv/plugin-sdk';
@@ -78,7 +78,7 @@ async function previewOf(ctx: PluginContext, deps: PluginDeps) {
     baseUrl: r.snapshot?.baseUrl || '',
     fetchedAt: r.snapshot?.fetchedAt || 0,
     groups: r.snapshot?.groups || [],
-    sop: r.snapshot?.sop || '',
+    prompt: r.snapshot?.prompt || '',
     total: r.snapshot?.view.total || 0,
     claimedTotal: r.snapshot?.view.claimedTotal || 0,
     claimed: r.snapshot?.view.claimed || [],
@@ -109,7 +109,7 @@ async function runClaim(ctx: PluginContext, deps: PluginDeps): Promise<{ message
     writeTrigger(ctx.storage, record);
     return {
       message: pending.ok
-        ? `已唤醒 bot：${String(payload.message)}（消息体已带 pending 与 SOP）`
+        ? `已唤醒 bot：${String(payload.message)}（消息体已带提示词）`
         : `${CLAIM_OK_MESSAGE}（pending 取数失败：${pending.error}）`,
     };
   } catch (e) {
@@ -131,7 +131,7 @@ export function createAdePlugin(deps: PluginDeps = {}): AdePlugin {
     version: PLUGIN_VERSION,
     api: '^1',
     name: 'ADE 领取',
-    description: '工具区「领取任务」按钮：一键唤醒 Orca 里的 bot 去领 nx-kv 队列里的任务，消息体带上 pending 数据与固定 SOP。',
+    description: '工具区「领取任务」按钮：一键唤醒 Orca 里的 bot 去领 nx-kv 队列里的任务，消息体带上待领取清单与提示词。',
     icon: 'task',
     order: 50,
     defaultEnabled: true,

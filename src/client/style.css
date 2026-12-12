@@ -157,24 +157,23 @@
 .kvade-dot.blocked { background: var(--line, #C9C5BA); }
 .kvade-dot.running { background: var(--warn, #B7791F); }
 
-/* 正在跑：与待领取分开一段，顶部一条细线 */
+/* 正在跑：只作提醒，不给「去 done」的动作 */
 .kvade-claimed { border-top: 1px solid var(--line, #E4E2DC); padding-top: 8px; }
 .kvade-claimed-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .kvade-claimed-head b { font-size: 12px; color: var(--ink, #222); }
 
-/* SOP：折叠块，展开才占高度 */
-.kvade-sop { font-size: 11.5px; color: var(--ink-2, #4B515A); }
-.kvade-sop summary { cursor: pointer; color: var(--mid, #8A8578); }
-.kvade-sop pre {
-  margin: 6px 0 0;
-  padding: 8px 10px;
+/* 发给 ADE 的提示词：整块长字符串，逐字可读 */
+.kvade-prompt {
+  margin: 0;
+  padding: 10px 12px;
   border: 1px solid var(--line, #E4E2DC);
   border-radius: 8px;
   font-family: ui-monospace, Consolas, monospace;
-  font-size: 11px;
-  line-height: 1.6;
+  font-size: 11.5px;
+  line-height: 1.75;
   white-space: pre-wrap;
   /* 优先在空白处断，只有超长无空格串（路径）才拆词 */
   word-break: normal;
   overflow-wrap: anywhere;
+  color: var(--ink-2, #4B515A);
 }

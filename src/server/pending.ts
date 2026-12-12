@@ -1,4 +1,4 @@
-// 从宿主 HTTP 取 `localtask pending`，按 cwd 分组，并把触发时的固定 SOP 代码化。
+// 从宿主 HTTP 取 `localtask pending`，按 cwd 分组，并拼出发给 bot 的提示词。
 //
 // 为什么走 HTTP 而不是读库：插件不许读写宿主的 tasks / topics 表（B09 红线）。
 // 宿主端口从 `ctx.storage.path` 的同级 panels.json 发现（serve 启动时自己登记），
@@ -69,8 +69,8 @@ export interface PendingSnapshot {
   view: PendingView;
   /** 按 cwd 分组的待领取 */
   groups: CwdGroup[];
-  /** 代码化的固定 SOP（含实际 cwd 与正在跑的清单） */
-  sop: string;
+  /** 发给 bot 的提示词正文（逐字进 webhook 消息体） */
+  prompt: string;
 }
 
 export interface PendingResult {
@@ -120,28 +120,48 @@ export function groupByCwd(view: PendingView): CwdGroup[] {
   );
 }
 
-/** 触发时随 webhook 一起发的固定 SOP：先回执正在跑的，再按 cwd 领活。 */
-export function buildSop(view: PendingView, groups: CwdGroup[]): string {
-  const lines: string[] = [];
+/**
+ * 触发时随 webhook 一起发给 bot 的提示词（正文就是这段，逐字发送）。
+ *
+ * 口径：**正在跑的任务只是提醒**——那些活儿已经有人在干了，提醒的作用是
+ * 「别重复领」，**不是**让 bot 去替别人 `localtask done`（那会把别人的活儿
+ * 提前收掉）。真正该由 bot 做的只有一件事：去待领取的目录领活，干完自己回填。
+ */
+export function buildPrompt(view: PendingView, groups: CwdGroup[]): string {
   const claimed = view.claimed || [];
-  if (claimed.length) {
-    lines.push('1. 先回执正在跑的任务（别重复领）：');
-    for (const t of claimed) {
-      lines.push(`   nx-kv localtask done --cwd "${t.cwd}" --id ${t.id} --summary "<本轮结论>"`);
-    }
-  } else {
-    lines.push('1. 没有正在跑的任务，跳过回执。');
-  }
-  // 编号固定：1 = 回执，2 = 领活，3 = 干完回填（无论有没有正在跑的任务）。
+  const readyCount = groups.reduce((n, g) => n + g.ready, 0);
+  const lines: string[] = [];
+
+  lines.push(`待领取：${groups.length} 个目录 / ${readyCount} 条可领`);
   if (groups.length) {
-    lines.push('2. 按目录领活（有可领任务立即返回；没有就跳过）：');
     for (const g of groups) {
-      lines.push(`   nx-kv localtask get --cwd "${g.cwd}"`);
+      const blocked = g.blocked ? `，${g.blocked} 条被闸门挡住` : '';
+      lines.push(`- ${g.cwd}（${g.ready} 条可领${blocked}）`);
+      lines.push(`  nx-kv localtask get --cwd "${g.cwd}"`);
     }
   } else {
-    lines.push('2. 当前没有可领任务，直接结束本轮，不要空转。');
+    lines.push('- （没有待领取任务，别空转）');
   }
-  lines.push('3. 领到任务后按交付原文干活；干完立刻 localtask done，不要把任务留在 claimed。');
+  lines.push('');
+
+  if (claimed.length) {
+    lines.push(`正在跑：${claimed.length} 条`);
+    lines.push('（提醒：这些已经有人在跑了，别重复领，也不用替它们 done）');
+    for (const t of claimed) {
+      lines.push(`- #${t.id} @ ${t.cwd}`);
+    }
+  } else {
+    lines.push('正在跑：0 条');
+  }
+  lines.push('');
+
+  lines.push('做法：');
+  if (groups.length) {
+    lines.push('1. 对上面每个目录各跑一次 `nx-kv localtask get --cwd "<目录>"` 领活；领到哪条算哪条。');
+  } else {
+    lines.push('1. 当前没有可领任务，报告一句就收尾，不要空转。');
+  }
+  lines.push('2. 领到的任务按交付原文干完，干完立刻 `nx-kv localtask done --id <编号> --summary "<总结>"` 回填，不要把任务留在 claimed。');
   return lines.join('\n');
 }
 
@@ -266,7 +286,7 @@ export async function loadPendingSnapshot(
           fetchedAt: deps.now ? deps.now() : Date.now(),
           view,
           groups,
-          sop: buildSop(view, groups),
+          prompt: buildPrompt(view, groups),
         },
       };
     } catch (e) {
@@ -276,7 +296,7 @@ export async function loadPendingSnapshot(
   return { ok: false, error: lastError || '没有可用的宿主地址', snapshot: null };
 }
 
-/** 触发时发给 webhook 的请求体：pending 数据 + 按 cwd 分好的活 + 固定 SOP。 */
+/** 触发时发给 webhook 的请求体：待领取清单 + 按 cwd 分组 + 提示词正文。 */
 export function buildClaimPayload(
   snapshot: PendingSnapshot | null,
   pendingError: string,
@@ -289,11 +309,11 @@ export function buildClaimPayload(
       at,
       pending: null,
       cwds: [],
-      sop: '',
+      prompt: '',
       message: `取不到 localtask pending：${pendingError}`,
     };
   }
-  const { view, groups, sop } = snapshot;
+  const { view, groups, prompt } = snapshot;
   const readyCount = view.tasks.filter((t) => t.ready).length;
   return {
     action: 'claim',
@@ -313,7 +333,7 @@ export function buildClaimPayload(
       blocked: g.blocked,
       tasks: g.tasks,
     })),
-    sop,
+    prompt,
     message:
       `可领 ${readyCount} 条 / 共 ${view.total} 条待领取（${groups.length} 个目录），` +
       `正在跑 ${view.claimedTotal} 条`,
