@@ -106,6 +106,51 @@ describe('claim rpc', () => {
     assert.equal(status.lastTrigger.ok, true);
   });
 
+  test('工具区按钮 ctx 带 cwd 与 location.taskId 时，请求体里也带上', async () => {
+    const calls = [];
+    const plugin = pluginWith(async (url, init) => {
+      calls.push({ url, init });
+      return { ok: true, status: 200, text: async () => 'ok' };
+    });
+    const ctx = { ...fakeCtx(), cwd: 'D:/work/demo', location: { dirKey: 'demo', taskId: '42' } };
+    await plugin.rpc.setWebhook(ctx, { url: URL_OK });
+    await plugin.rpc.claim(ctx, {});
+    assert.deepEqual(JSON.parse(calls[0].init.body), {
+      action: 'claim',
+      source: 'nx-kv-ade',
+      cwd: 'D:/work/demo',
+      taskId: '42',
+    });
+  });
+
+  test('ctx 没有 cwd / taskId（设置页发送按钮）时，请求体保持只有 action / source', async () => {
+    const calls = [];
+    const plugin = pluginWith(async (url, init) => {
+      calls.push({ url, init });
+      return { ok: true, status: 200, text: async () => 'ok' };
+    });
+    const ctx = fakeCtx();
+    await plugin.rpc.setWebhook(ctx, { url: URL_OK });
+    await plugin.rpc.claim(ctx, {});
+    assert.deepEqual(JSON.parse(calls[0].init.body), { action: 'claim', source: 'nx-kv-ade' });
+  });
+
+  test('ctx 的 location 只有 taskId 没有 cwd 时，只补 taskId 字段', async () => {
+    const calls = [];
+    const plugin = pluginWith(async (url, init) => {
+      calls.push({ url, init });
+      return { ok: true, status: 200, text: async () => 'ok' };
+    });
+    const ctx = { ...fakeCtx(), location: { taskId: '7' } };
+    await plugin.rpc.setWebhook(ctx, { url: URL_OK });
+    await plugin.rpc.claim(ctx, {});
+    assert.deepEqual(JSON.parse(calls[0].init.body), {
+      action: 'claim',
+      source: 'nx-kv-ade',
+      taskId: '7',
+    });
+  });
+
   test('返回非 2xx 时失败，信息里带状态码，并留一次失败记录', async () => {
     const plugin = pluginWith(async () => ({
       ok: false,
