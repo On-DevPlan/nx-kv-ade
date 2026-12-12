@@ -3,8 +3,15 @@
 // 这一层不碰存储也不碰宿主上下文，测试直接打桩 fetch 覆盖各种返回。
 import type { FetchLike, FetchResponse, PluginDeps } from './types.js';
 
-/** 请求体固定带来源标记，便于 Orca 侧区分是谁点的。 */
-export const CLAIM_PAYLOAD = { action: 'claim', source: 'nx-kv-ade' } as const;
+/** 请求体的最小形状：pending 数据由调用方（index.ts）拼好传进来。 */
+export interface ClaimPayload {
+  action: 'claim';
+  source: 'nx-kv-ade';
+  [key: string]: unknown;
+}
+
+/** 不带 pending 数据时的兜底请求体（仍带来源标记，便于 Orca 侧区分是谁点的）。 */
+export const CLAIM_PAYLOAD: ClaimPayload = { action: 'claim', source: 'nx-kv-ade' };
 
 /** 默认超时：别把宿主的 rpc 请求挂住。 */
 export const DEFAULT_TIMEOUT_MS = 10_000;
@@ -69,10 +76,16 @@ async function readBody(res: FetchResponse): Promise<string> {
 /**
  * POST 一次 webhook。
  *
+ * `payload` 缺省用不带 pending 的兜底体；正常路径由 index.ts 传入带
+ * localtask pending 数据的完整体（Orca 侧不用再扫一遍队列）。
  * 失败一律抛 Error，错误文案是人话（带状态码 / 超时秒数），
  * 宿主把它 toast 出来；不抛异常就不算失败。
  */
-export async function triggerWebhook(url: string, deps: PluginDeps = {}): Promise<TriggerOk> {
+export async function triggerWebhook(
+  url: string,
+  deps: PluginDeps = {},
+  payload: Record<string, unknown> = CLAIM_PAYLOAD,
+): Promise<TriggerOk> {
   const timeoutMs = Number(deps.timeoutMs) > 0 ? Number(deps.timeoutMs) : DEFAULT_TIMEOUT_MS;
   const doFetch = deps.fetchImpl || (globalThis.fetch as unknown as FetchLike | undefined);
   if (typeof doFetch !== 'function') throw new Error('当前 Node 运行时没有 fetch，无法触发 webhook');
@@ -89,7 +102,7 @@ export async function triggerWebhook(url: string, deps: PluginDeps = {}): Promis
     res = await doFetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(CLAIM_PAYLOAD),
+      body: JSON.stringify(payload),
       signal: controller.signal,
     });
   } catch (e) {

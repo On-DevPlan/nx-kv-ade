@@ -62,6 +62,46 @@ function fakeCtx() {
 
 const URL_OK = 'https://orca.example.com/hooks/abc123';
 
+/**
+ * 两路 fetch 桩：GET pending 走 pendingBody（宿主响应），POST webhook 走 webhookResult。
+ * 调用记录分开存，便于断言「消息体里带没带 pending 数据」。
+ */
+function routedFetch({ pendingBody = null, pendingStatus = 200, webhook = { ok: true, status: 200 } } = {}) {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    if (String(init?.method || 'GET').toUpperCase() === 'GET') {
+      const text = typeof pendingBody === 'string' ? pendingBody : JSON.stringify(pendingBody ?? {});
+      return {
+        ok: pendingStatus >= 200 && pendingStatus < 300,
+        status: pendingStatus,
+        text: async () => text,
+        json: async () => JSON.parse(text),
+      };
+    }
+    return { ...webhook, statusText: webhook.statusText, text: async () => 'ok' };
+  };
+  return { calls, fetchImpl };
+}
+
+/** 一份最小的 pending 响应（两条可领 + 一条正在跑）。 */
+function pendingBody() {
+  return {
+    ok: true,
+    data: {
+      total: 2,
+      tasks: [
+        { topic: 'p1', topicKey: 'k1', cwd: 'D:\\work\\p1', global: false, id: 7, rowId: 70, title: '甲', round: 1, ready: true, createdAt: '2026-12-12 10:00:00' },
+        { topic: 'p2', topicKey: 'k2', cwd: 'D:\\work\\p2', global: false, id: 9, rowId: 90, title: '乙', round: 1, ready: true, createdAt: '2026-12-12 10:01:00' },
+      ],
+      claimedTotal: 1,
+      claimed: [
+        { topic: 'p1', topicKey: 'k1', cwd: 'D:\\work\\p1', global: false, id: 6, rowId: 60, title: '丙', round: 1, claimedAt: '2026-12-12 09:00:00', claimedBy: 'k1', claimedByName: 'p1' },
+      ],
+    },
+  };
+}
+
 function pluginWith(fetchImpl) {
   return createAdePlugin({ fetchImpl, now: () => 1_700_000_000_000 });
 }
@@ -86,33 +126,56 @@ describe('claim rpc', () => {
     await assert.rejects(() => plugin.rpc.claim(ctx, {}), /还没配置 webhook URL/);
   });
 
-  test('配好 URL 且返回 2xx 时成功，并回一句人话', async () => {
-    const calls = [];
-    const plugin = pluginWith(async (url, init) => {
-      calls.push({ url, init });
-      return { ok: true, status: 200, statusText: 'OK', text: async () => 'ok' };
-    });
+  test('配好 URL 且返回 2xx 时成功，消息体带上 pending 数据与 SOP', async () => {
+    const { calls, fetchImpl } = routedFetch({ pendingBody: pendingBody() });
+    const plugin = pluginWith(fetchImpl);
     const ctx = fakeCtx();
     await plugin.rpc.setWebhook(ctx, { url: URL_OK });
     const res = await plugin.rpc.claim(ctx, {});
-    assert.equal(res.message, '已唤醒 bot：bot 会扫描队列并派 worker 领取任务');
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].url, URL_OK);
+
+    assert.match(res.message, /可领 2 条/);
+    assert.match(res.message, /正在跑 1 条/);
+    const post = calls.find((c) => c.init?.method === 'POST');
+    assert.ok(post, '发了 webhook POST');
+    const body = JSON.parse(post.init.body);
+    assert.equal(body.action, 'claim');
+    assert.equal(body.source, 'nx-kv-ade');
+    assert.equal(body.pending.total, 2);
+    assert.equal(body.pending.tasks.length, 2);
+    assert.equal(body.pending.claimedTotal, 1);
+    assert.deepEqual(body.cwds.map((g) => g.cwd).sort(), ['D:\\work\\p1', 'D:\\work\\p2']);
+    assert.match(body.sop, /localtask done/);
+    assert.match(body.sop, /localtask get/);
 
     const status = await plugin.rpc.getWebhook(ctx);
     assert.equal(status.configured, true);
     assert.equal(status.masked, '••••••abc123');
     assert.ok(status.updatedAt > 0);
     assert.equal(status.lastTrigger.ok, true);
+    assert.match(status.lastTrigger.message, /可领 2 条/);
+  });
+
+  test('取不到 pending 仍触发 webhook，消息体写明原因', async () => {
+    const { calls, fetchImpl } = routedFetch({ pendingStatus: 500 });
+    const plugin = pluginWith(fetchImpl);
+    const ctx = fakeCtx();
+    await plugin.rpc.setWebhook(ctx, { url: URL_OK });
+    const res = await plugin.rpc.claim(ctx, {});
+
+    assert.match(res.message, /pending 取数失败/);
+    const post = calls.find((c) => c.init?.method === 'POST');
+    const body = JSON.parse(post.init.body);
+    assert.equal(body.pending, null);
+    assert.deepEqual(body.cwds, []);
+    assert.match(body.message, /取不到 localtask pending/);
   });
 
   test('返回非 2xx 时失败，信息里带状态码，并留一次失败记录', async () => {
-    const plugin = pluginWith(async () => ({
-      ok: false,
-      status: 500,
-      statusText: 'Internal Server Error',
-      text: async () => 'boom',
-    }));
+    const { fetchImpl } = routedFetch({
+      pendingBody: pendingBody(),
+      webhook: { ok: false, status: 500, statusText: 'Internal Server Error' },
+    });
+    const plugin = pluginWith(fetchImpl);
     const ctx = fakeCtx();
     await plugin.rpc.setWebhook(ctx, { url: URL_OK });
     await assert.rejects(() => plugin.rpc.claim(ctx, {}), /返回 500/);
@@ -131,12 +194,16 @@ describe('claim rpc', () => {
   });
 
   test('触发历史按时间倒序列出：成功与失败都留痕', async () => {
-    let call = 0;
-    const plugin = pluginWith(async () => {
-      call += 1;
-      if (call === 1) return { ok: true, status: 200, text: async () => 'ok' };
+    let post = 0;
+    const fetchImpl = async (url, init) => {
+      if (String(init?.method || 'GET').toUpperCase() === 'GET') {
+        return { ok: true, status: 200, json: async () => pendingBody(), text: async () => JSON.stringify(pendingBody()) };
+      }
+      post += 1;
+      if (post === 1) return { ok: true, status: 200, text: async () => 'ok' };
       return { ok: false, status: 500, statusText: 'Internal Server Error', text: async () => 'boom' };
-    });
+    };
+    const plugin = pluginWith(fetchImpl);
     const ctx = fakeCtx();
     await plugin.rpc.setWebhook(ctx, { url: URL_OK });
     await plugin.rpc.claim(ctx, {});
@@ -166,6 +233,33 @@ describe('claim rpc', () => {
     const status = await plugin.rpc.clearWebhook(ctx);
     assert.equal(status.configured, false);
     assert.equal(status.masked, '');
+  });
+});
+
+describe('preview rpc', () => {
+  test('按 cwd 分组，并给出随消息发的 SOP', async () => {
+    const { fetchImpl } = routedFetch({ pendingBody: pendingBody() });
+    const plugin = pluginWith(fetchImpl);
+    const out = await plugin.rpc.preview(fakeCtx(), {});
+
+    assert.equal(out.ok, true);
+    assert.equal(out.total, 2);
+    assert.equal(out.claimedTotal, 1);
+    assert.deepEqual(out.groups.map((g) => g.cwd).sort(), ['D:\\work\\p1', 'D:\\work\\p2']);
+    const p1 = out.groups.find((g) => g.cwd === 'D:\\work\\p1');
+    assert.equal(p1.label, 'p1');
+    assert.equal(p1.ready, 1);
+    assert.match(out.sop, /localtask done --cwd "D:\\work\\p1" --id 6/);
+    assert.match(out.sop, /localtask get --cwd "D:\\work\\p2"/);
+  });
+
+  test('宿主取不到时返回 ok=false + 原因，不抛错', async () => {
+    const { fetchImpl } = routedFetch({ pendingStatus: 503 });
+    const plugin = pluginWith(fetchImpl);
+    const out = await plugin.rpc.preview(fakeCtx(), {});
+    assert.equal(out.ok, false);
+    assert.match(out.error, /503|连不上/);
+    assert.deepEqual(out.groups, []);
   });
 });
 

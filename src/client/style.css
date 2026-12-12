@@ -136,3 +136,45 @@
 .kvade-trigger-state { flex: none; color: var(--mid, #8A8578); }
 .kvade-trigger-state.bad { color: var(--danger, #B42318); }
 .kvade-trigger-msg { flex: 1; min-width: 0; color: var(--ink-2, #4B515A); word-break: break-all; }
+
+/* 预览卡里的小按钮（刷新）：比主操作矮一档，不抢视线 */
+.kvade-btn-mini { height: 24px; padding: 0 8px; font-size: 11px; margin-left: auto; }
+
+/* 目录分组：每组一条描边，组内任务纯文本行 */
+.kvade-groups { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow: auto; }
+.kvade-group { border: 1px solid var(--line, #E4E2DC); border-radius: 8px; padding: 8px 10px; }
+.kvade-group-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.kvade-group-name { font-size: 12px; font-weight: 600; color: var(--ink, #222); }
+.kvade-group-count { margin-left: auto; font-size: 11px; color: var(--mdw-accent, #2F6F5E); }
+.kvade-group-tasks { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+.kvade-group-task { display: flex; align-items: baseline; gap: 6px; font-size: 11.5px; color: var(--ink-2, #4B515A); }
+.kvade-task-id { flex: none; font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--mid, #8A8578); }
+.kvade-task-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 状态点：可领 / 被挡 / 正在跑，都是小实心点，不铺色块 */
+.kvade-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--mid, #8A8578); align-self: center; }
+.kvade-dot.ok { background: var(--mdw-accent, #2F6F5E); }
+.kvade-dot.blocked { background: var(--line, #C9C5BA); }
+.kvade-dot.running { background: var(--warn, #B7791F); }
+
+/* 正在跑：与待领取分开一段，顶部一条细线 */
+.kvade-claimed { border-top: 1px solid var(--line, #E4E2DC); padding-top: 8px; }
+.kvade-claimed-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.kvade-claimed-head b { font-size: 12px; color: var(--ink, #222); }
+
+/* SOP：折叠块，展开才占高度 */
+.kvade-sop { font-size: 11.5px; color: var(--ink-2, #4B515A); }
+.kvade-sop summary { cursor: pointer; color: var(--mid, #8A8578); }
+.kvade-sop pre {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line, #E4E2DC);
+  border-radius: 8px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  /* 优先在空白处断，只有超长无空格串（路径）才拆词 */
+  word-break: normal;
+  overflow-wrap: anywhere;
+}

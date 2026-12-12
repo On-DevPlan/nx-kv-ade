@@ -37,12 +37,14 @@ export interface PluginDeps {
   now?: () => number;
 }
 
-/** fetch 的最小形状（只用到 POST + 响应状态 + 响应体）。 */
+/** fetch 的最小形状（只用到 POST / GET + 响应状态 + 响应体）。 */
 export interface FetchResponse {
   ok: boolean;
   status: number;
   statusText?: string;
   text?: () => Promise<string>;
+  /** GET pending 用；缺省时退回读 text 再 JSON.parse。 */
+  json?: () => Promise<unknown>;
 }
 
 export type FetchLike = (input: string, init?: FetchInit) => Promise<FetchResponse>;

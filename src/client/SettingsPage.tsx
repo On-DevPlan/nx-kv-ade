@@ -1,14 +1,15 @@
-// ADE 插件设置页：配置 Orca webhook URL + 发送 + 看触发历史。
+// ADE 插件设置页：配置 Orca webhook URL + 预览待领取 + 发送 + 看触发历史。
 //
 // URL 是密钥：输入框用普通文本框（不用 password —— 浏览器会乱自动填充且清不掉），
 // 页面上其它地方只回显末尾几位。
 import { useCallback, useEffect, useState } from 'react';
 import type { PluginClientApi } from 'nx-kv/plugin-sdk/client';
-import type { ClaimResult, WebhookStatus } from './types.js';
+import type { ClaimResult, PendingPreview, WebhookStatus } from './types.js';
 import { errText, fmtTime } from './utils.js';
 
 export default function SettingsPage({ api }: { api: PluginClientApi }) {
   const [status, setStatus] = useState<WebhookStatus | null>(null);
+  const [preview, setPreview] = useState<PendingPreview | null>(null);
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -28,9 +29,30 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
     }
   }, [api]);
 
+  /** 取一份 pending 预览（宿主没起来时返回 ok=false，页面照常显示原因）。 */
+  const refreshPreview = useCallback(async () => {
+    try {
+      const next = await api.rpc<PendingPreview>('preview');
+      setPreview(next);
+    } catch (e) {
+      setPreview({
+        ok: false,
+        error: errText(e),
+        baseUrl: '',
+        fetchedAt: 0,
+        total: 0,
+        claimedTotal: 0,
+        groups: [],
+        claimed: [],
+        sop: '',
+      });
+    }
+  }, [api]);
+
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+    void refreshPreview();
+  }, [refresh, refreshPreview]);
 
   const save = async () => {
     const value = url.trim();
@@ -82,7 +104,14 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
     } finally {
       setBusy(false);
       await refresh();
+      await refreshPreview();
     }
+  };
+
+  /** 重新取一次 pending 预览（宿主队列随时在变）。 */
+  const reloadPreview = async () => {
+    setError('');
+    await refreshPreview();
   };
 
   const last = status?.lastTrigger ?? null;
@@ -97,8 +126,8 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
             <span className="plug-h2-ico">{icon('task', 18)}</span>ADE 领取
           </h2>
           <p className="kvade-sub">
-            在 nx-kv 工具区的「更多」菜单里点「领取任务」，插件会打一下 Orca 的 webhook，
-            由 Orca 里的 bot 扫描队列并派 worker 去领任务。
+            在 nx-kv 工具区的「更多」菜单里点「领取任务」，插件会先取一份 localtask pending，
+            把「能领到哪些 cwd 与任务」连同固定 SOP 一起塞进 webhook 消息，再唤醒 Orca 里的 bot。
           </p>
         </div>
       </div>
@@ -166,6 +195,92 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
               : '还没触发过'}
           </dd>
         </dl>
+      </section>
+
+      <section className="kvade-card">
+        <div className="kvade-card-head">
+          <b>触发时会带上什么</b>
+          <span className="kvade-muted">
+            {preview?.ok
+              ? `${preview.total} 条待领取 · ${preview.groups.length} 个目录 · 正在跑 ${preview.claimedTotal} 条`
+              : '取不到 localtask pending'}
+          </span>
+          <button
+            type="button"
+            className="kvade-btn kvade-btn-mini"
+            onClick={() => void reloadPreview()}
+            disabled={busy}
+            title="重新取一次宿主队列"
+          >
+            {icon('refresh', 12)}
+            <span>刷新</span>
+          </button>
+        </div>
+
+        {preview && !preview.ok ? (
+          <div className="kvade-error">取数失败：{preview.error}（宿主 nx-kv serve 起来后点「刷新」）</div>
+        ) : null}
+
+        {preview?.ok && preview.groups.length === 0 ? (
+          <div className="kvade-muted">当前没有待领取任务，触发后 bot 会空手而归。</div>
+        ) : null}
+
+        {preview?.ok && preview.groups.length ? (
+          <ul className="kvade-groups">
+            {preview.groups.map((g) => (
+              <li key={g.cwd || '__global__'} className="kvade-group">
+                <div className="kvade-group-head">
+                  <span className="kvade-group-name">{g.label}</span>
+                  <span className="kvade-muted">{g.cwd || '全局池'}</span>
+                  <span className="kvade-group-count">
+                    {g.ready} 可领{g.blocked ? ` · ${g.blocked} 被挡` : ''}
+                  </span>
+                </div>
+                <ul className="kvade-group-tasks">
+                  {g.tasks.map((t) => (
+                    <li key={`${g.cwd}-${t.id}`} className="kvade-group-task">
+                      <span className={`kvade-dot ${t.ready ? 'ok' : 'blocked'}`} />
+                      <span className="kvade-task-id">#{t.id}</span>
+                      <span className="kvade-task-title">{t.title}</span>
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        {preview?.ok && preview.claimed.length ? (
+          <div className="kvade-claimed">
+            <div className="kvade-claimed-head">
+              <b>正在跑 {preview.claimedTotal} 条</b>
+              <span className="kvade-muted">先回执再领新的，别忘 localtask done</span>
+            </div>
+            <ul className="kvade-group-tasks">
+              {preview.claimed.map((t) => (
+                <li key={`claimed-${t.cwd}-${t.id}`} className="kvade-group-task">
+                  <span className="kvade-dot running" />
+                  <span className="kvade-task-id">#{t.id}</span>
+                  <span className="kvade-task-title">{t.title}</span>
+                  <span className="kvade-muted">
+                    {t.claimedByName || t.claimedAt || ''}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        {preview?.ok && preview.sop ? (
+          <details className="kvade-sop">
+            <summary>随消息一起发的固定 SOP</summary>
+            <pre>{preview.sop}</pre>
+          </details>
+        ) : null}
+
+        {preview?.ok && preview.baseUrl ? (
+          <div className="kvade-muted">取数来源：{preview.baseUrl}</div>
+        ) : null}
       </section>
 
       <section className="kvade-card">

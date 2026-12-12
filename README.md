@@ -1,24 +1,39 @@
 # nx-kv-ade
 
 nx-kv 的外部插件：在**工具区「更多」菜单**里放一颗「领取任务」按钮。
-点一下，插件就去打 Orca 的 webhook，唤醒 Orca 里的 bot——bot 会执行
-`nx-kv localtask pending` 并派 worker 去领取队列里的任务。
+点一下，插件先取一份 `localtask pending`，把「能领到哪些 cwd / 哪些任务」连同固定 SOP
+一起塞进 webhook 消息，再打 Orca 的 webhook 唤醒 bot——bot 不用再自己扫一遍队列。
 
-闭环：**nx-kv 里点一下 → Orca 跑一轮 → bot 领任务**。
+闭环：**nx-kv 里点一下 → 消息体带 pending 与 SOP → Orca 跑一轮 → bot 领任务**。
 
 ## 功能
 
 - **工具区动作**：插件在主题页（dir / group）与任务编辑页的「更多」菜单里声明一颗「领取任务」按钮；
-  点击后宿主调插件的 `claim` RPC，插件在 **server 侧** POST 一次 Orca webhook。
+  点击后宿主调插件的 `claim` RPC，插件在 **server 侧**取 pending + POST 一次 Orca webhook。
   - 走 server 侧而不是浏览器直连：浏览器会有跨域问题，插件 server 没有。
   - 10 秒超时，失败时把状态码翻译成人话，交给宿主 toast。
+- **webhook 消息体**（触发时）：
+  ```jsonc
+  {
+    "action": "claim", "source": "nx-kv-ade", "at": 1700000000000,
+    "pending": { "total": 2, "tasks": [...], "claimedTotal": 1, "claimed": [...] },
+    "cwds": [{ "cwd": "D:\\work\\p1", "label": "p1", "ready": 1, "blocked": 0, "tasks": [...] }],
+    "sop": "1. 先回执正在跑的任务…\n2. 按目录领活…\n3. 干完立刻 localtask done…",
+    "message": "可领 2 条 / 共 2 条待领取（1 个目录），正在跑 1 条"
+  }
+  ```
+  取 pending 失败时仍触发 webhook（`pending: null` + 原因写进 `message`），
+  Orca 侧的 bot 自己再扫一遍队列即可——pending 数据是「省一次扫描」的增强，不是前提。
 - **设置页**：独立插件页（`#/plugin/ade/settings`）+ 侧栏条目「ADE 领取」。
   - webhook URL 输入框（**普通文本框**，不用 password 形态——浏览器会自动填充且清不掉）+「保存」；
-  - 配好后卡片头显示「已存在」，未配显示「未配置」；
+  - **触发时会带上什么**：按 cwd 分组列出可领任务、被挡条数、正在跑的任务，以及随消息发的固定 SOP
+    （走 `preview` RPC，数据来自宿主 `GET /api/localtasks/pending`）；宿主没起来时显示原因 + 「刷新」；
   - 「发送」按钮：走同一条 claim 逻辑，真的发一次 webhook；
   - 「触发记录」列表：每次触发（成功与失败都记）的时间、结果与消息，只留最近 50 条。
 - **URL 是密钥**：不写死在代码里、不进仓库；只存插件自有表，接口只回末尾 6 位。
   输入框用文本形态只是为了躲开浏览器的自动填充，页面上仍然只回显末尾几位。
+- **宿主地址发现**：`NX_KV_ADE_HOST` → `~/.nx-kv/panels.json` 里登记的端口 → 默认 `127.0.0.1:7877`，
+  逐个探测第一个能响应的。插件不读宿主数据库（插件不许碰 `tasks` / `topics` 表）。
 
 ## 安装
 
@@ -45,6 +60,7 @@ nx-kv plugin list
 2. 打开 nx-kv 面板左侧的「ADE 领取」（或直接进 `#/plugin/ade/settings`）。
 3. 把链接粘进输入框 → 「保存」（卡片头会变成「已存在」）。
 4. 点「发送」确认通（结果会进「触发记录」列表）；成功后回工具区「更多」菜单点「领取任务」。
+5. 上面的「触发时会带上什么」卡片会显示当前能领到哪些 cwd / 任务——它和触发时塞进消息体的数据同源。
 
 URL 存在宿主的插件自有表 `kvade_settings`（`key = 'webhook'`）里——
 即 `~/.nx-kv/nxkv.db`，**明文存放**。它是本机文件、权限与宿主库一致；
