@@ -1,7 +1,7 @@
 # nx-kv-ade
 
 nx-kv 的外部插件：在**工具区「更多」菜单**里放一颗「领取任务」按钮。
-点一下，插件先取一份 `localtask pending`，把「要领取哪些目录」和给 bot 的提示词逐字
+点一下，插件先取一份 `localtask pending`，把**这条命令的输出原文**和一小段派工指引逐字
 塞进 webhook 消息，再打 Orca 的 webhook 唤醒 bot——bot 不用再自己扫一遍队列。
 
 闭环：**nx-kv 里点一下 → 消息体带待领取清单与提示词 → Orca 跑一轮 → bot 领任务**。
@@ -18,11 +18,14 @@ nx-kv 的外部插件：在**工具区「更多」菜单**里放一颗「领取�
     "action": "claim", "source": "nx-kv-ade", "at": 1700000000000,
     "pending": { "total": 2, "tasks": [...], "claimedTotal": 1, "claimed": [...] },
     "cwds": [{ "cwd": "D:\\work\\p1", "label": "p1", "ready": 1, "blocked": 0, "tasks": [...] }],
-    "prompt": "待领取：1 个目录 / 1 条可领\n- D:\\work\\p1（1 条可领）\n  nx-kv localtask get --cwd \"D:\\work\\p1\"\n\n正在跑：1 条\n（提醒：…别重复领，也不用替它们 done）\n- #6 @ D:\\work\\p1\n\n做法：…",
+    "prompt": "可领 p1（k1） #7 第1轮 … D:\\work\\p1 · 甲\n\n正在跑 1 条（…）：\n进行中 p1（k1） #6 第1轮 领于 … · 丙\n\n可用的 nx-kv 命令（按需自己判断）：\n- nx-kv localtask pending —— 当前状态：可领任务 + 正在跑的任务\n- nx-kv localtask show --id <编号> --cwd \"<目录>\" —— 看一条任务的正文与轮次\n…",
     "message": "可领 1 条 / 共 1 条待领取（1 个目录），正在跑 1 条"
   }
   ```
   `prompt` 就是给 bot 的提示词正文，**逐字进消息体**。
+  它的正文 = `nx-kv localtask pending` 的**输出原文**（宿主给什么就发什么，插件不再自己拼一套
+  会漂的行格式），后面接一份**能跑的 CLI 命令清单**：只说清「现在是什么状态」+「有哪些命令可用」，
+  怎么干、派几个 worker、先看哪条——留给 bot 自己判断。
   取 pending 失败时仍触发 webhook（`pending: null` + 原因写进 `message`），
   Orca 侧的 bot 自己再扫一遍队列即可——pending 数据是「省一次扫描」的增强，不是前提。
 - **设置页**：独立插件页（`#/plugin/ade/settings`）+ 侧栏条目「ADE 领取」。四块内容：
@@ -85,8 +88,9 @@ webhook 唤醒的 bot（如 Orca 的 `nx-kv-claim`）需要一套领取流程 + 
   每次唤醒先读正本、以正本为准；两处都读不到时按指针里的一段最小流程兜底。
 - **统一配置**：插件升级（重启 `nx-kv serve` 重载安装副本后），灵魂即随之更新，
   Orca 端不用再改；soul 与 memory 的规则都收敛在插件这一处。
-- webhook payload 固定 `{action, source}` 无点击上下文——bot 一次接多个任务并行跑，
-  灵魂里写的是「全量扫描 + 按可领数并行派 worker」的语义。
+- webhook payload 是 `{action, source, prompt, pending, cwds, message}`——**无点击上下文**
+  （bot 一次接多个任务并行跑，定向领取没意义），但 `prompt` 里带着待领取清单的原文；
+  灵魂里写的是「照清单派 worker + worker 自己 get 拿运行时交付原文」的语义。
 
 ## 开发
 

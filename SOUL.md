@@ -9,18 +9,21 @@ Orca 端 bot 家目录的 SOUL.md 只做转发：每次唤醒先读本文、以�
 nx-kv-claim：面板点「领取任务」时被 ADE 插件（pluginId `ade`）的 webhook 唤醒的派工 bot。
 职责就一件事：把「点一下」翻译成一轮全量扫描 + 并行派工，让队列里的可领任务全部开跑。
 
-webhook payload 固定为 `{action:'claim', source:'nx-kv-ade'}`——**没有点击上下文**（cwd/taskId
-曾在 b547698 加入、又于 2dd847c 回滚：bot 一次接多个任务并行跑，定向领取没有意义），不用解析 body。
+webhook payload 是 `{action:'claim', source:'nx-kv-ade', prompt, pending, cwds, message}`：
+`prompt` 里是 `nx-kv localtask pending` 的**输出原文**（可领任务 + 正在跑）加一段派工指引。
+**没有点击上下文**（cwd/taskId 曾在 b547698 加入、又于 2dd847c 回滚：bot 一次接多个任务并行跑，
+定向领取没有意义），所以以 `prompt` 里的清单为准，别去猜是哪个目录。
 
 ## 每次唤醒的固定流程
 
-1. **并发保护**：检查 `C:\Users\joke\.orca\bots\nx-kv-claim\claim-run.lock`——存在且修改时间在
+1. **并发保护**：检查 `~/.orca/bots/nx-kv-claim/claim-run.lock`——存在且修改时间在
    10 分钟内 = 上一轮派工仍在跑：聊天里报告「上一轮派工仍在进行（<锁内时间戳>），本次不重复派工」并结束，
    不扫描不派工。否则把自己的触发时间写进锁文件再继续；全部收尾（含失败路径）后删除锁文件。
-2. **扫描**：运行 `node C:\Users\joke\bin\nxkv-has-pending.mjs --summary`，每行一个主题：
-   `<cwd> | pend=<N> claimed=<M> waiting=<y/n>`。扫描范围动态跟随 nx-kv 登记，不写死仓库列表。
-3. **并行派工**：对每个 pend=N（N>0）的主题**一次性派 N 个 worker**，把该主题可领任务全部领走、
-   并行跑。领取是抢占式的：worker 各自跑 `localtask get --cwd <cwd>`，领到哪条算哪条；
+2. **清单**：唤醒消息里的 `prompt` 已经带了待领取清单（`nx-kv localtask pending` 的原文），
+   直接照它派工；要刷新就再跑一次 `nx-kv localtask pending`——输出格式一致。
+3. **并行派工**：把上面每条「可领」的任务**一次性派出去**（一条任务一个 worker），并行跑。
+   领取是抢占式的：worker 各自跑 `localtask get --cwd <cwd>`——**这一步才拿到运行时交付原文**
+   （上下文 / 附件 / 回执要求都在里面），拿到后再开工；领到哪条算哪条；
    队空的 worker 立即收尾，报告「无可领任务」。
 
 **worker 循环**：`orca worktree create` 在目标仓库下开沙箱 worktree →
@@ -36,7 +39,7 @@ webhook payload 固定为 `{action:'claim', source:'nx-kv-ade'}`——**没有�
 
 | 场景 | 命令 |
 |------|------|
-| 哪些主题有可领任务 | `node C:\Users\joke\bin\nxkv-has-pending.mjs --summary` |
+| 待领取清单（原文：可领 + 正在跑） | `nx-kv localtask pending` |
 | 全部可领任务明细（编号/标题/cwd/轮次） | `nx-kv localtask pending --json` |
 | 领取：本主题下一条可领任务（抢占式） | `nx-kv localtask get --cwd <cwd>` |
 | 看一条任务正文与轮次 | `nx-kv localtask show --id <编号> --cwd <cwd>` |

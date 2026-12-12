@@ -98,6 +98,14 @@ function pendingBody() {
       claimed: [
         { topic: 'p1', topicKey: 'k1', cwd: 'D:\\work\\p1', global: false, id: 6, rowId: 60, title: '丙', round: 1, claimedAt: '2026-12-12 09:00:00', claimedBy: 'k1', claimedByName: 'p1' },
       ],
+      // 宿主给的逐字原文（= `nx-kv localtask pending` 的输出）：插件必须原样转发。
+      text: [
+        '可领 p1（k1） #7 第1轮 2026-12-12 10:00:00 D:\\work\\p1 · 甲',
+        '可领 p2（k2） #9 第1轮 2026-12-12 10:01:00 D:\\work\\p2 · 乙',
+        '',
+        '正在跑 1 条（先回执再领新的，别忘 localtask done）：',
+        '进行中 p1（k1） #6 第1轮 领于 2026-12-12 09:00:00 由 p1 · 丙',
+      ].join('\n'),
     },
   };
 }
@@ -144,8 +152,15 @@ describe('claim rpc', () => {
     assert.equal(body.pending.tasks.length, 2);
     assert.equal(body.pending.claimedTotal, 1);
     assert.deepEqual(body.cwds.map((g) => g.cwd).sort(), ['D:\\work\\p1', 'D:\\work\\p2']);
-    assert.match(body.prompt, /待领取：2 个目录 \/ 2 条可领/);
+    // 提示词正文 = 宿主 pending 的逐字原文，后面补一份能跑的 CLI 命令清单。
+    assert.ok(body.prompt.startsWith(pendingBody().data.text), '正文就是宿主 pending 的原文');
+    assert.match(body.prompt, /localtask show --id/);
     assert.match(body.prompt, /localtask get --cwd/);
+    assert.match(body.prompt, /localtask done --id/);
+    // 不再自己拼那套结构（拼了就会跟宿主的行格式漂），也不替 bot 规定流程。
+    assert.doesNotMatch(body.prompt, /待领取：/);
+    assert.doesNotMatch(body.prompt, /做法：/);
+    assert.doesNotMatch(body.prompt, /接下来：/);
 
     const status = await plugin.rpc.getWebhook(ctx);
     assert.equal(status.configured, true);
@@ -155,7 +170,7 @@ describe('claim rpc', () => {
     assert.match(status.lastTrigger.message, /可领 2 条/);
   });
 
-  test('正在跑的任务只是提醒：提示词里不出现让 bot 去 done 的指令', async () => {
+  test('只给状态与命令，不替 bot 决定流程', async () => {
     const { calls, fetchImpl } = routedFetch({ pendingBody: pendingBody() });
     const plugin = pluginWith(fetchImpl);
     const ctx = fakeCtx();
@@ -164,10 +179,32 @@ describe('claim rpc', () => {
 
     const post = calls.find((c) => c.init?.method === 'POST');
     const body = JSON.parse(post.init.body);
-    // 提醒「别重复领」在，但**不能**指示 bot 去替别人 done 正在跑的任务。
-    assert.match(body.prompt, /正在跑：1 条/);
-    assert.match(body.prompt, /别重复领/);
-    assert.doesNotMatch(body.prompt, /localtask done --cwd/);
+    // 状态：宿主原文里带编号、也带「正在跑」那一段。
+    assert.match(body.prompt, /可领 p1（k1） #7 第1轮/);
+    assert.match(body.prompt, /正在跑 1 条/);
+    // 命令清单：可执行的 CLI 命令逐条列出，怎么用是 bot 的判断。
+    assert.match(body.prompt, /可用的 nx-kv 命令/);
+    assert.match(body.prompt, /nx-kv localtask pending/);
+    assert.match(body.prompt, /nx-kv localtask show --id <编号> --cwd "<目录>"/);
+    assert.match(body.prompt, /nx-kv localtask get --cwd "<目录>"/);
+    assert.match(body.prompt, /nx-kv localtask done --id <编号> --cwd "<目录>" --summary "<总结>"/);
+    // 没有「派几个 worker / 先做哪步」这类指派。
+    assert.doesNotMatch(body.prompt, /派.{0,4}worker/);
+  });
+
+  test('宿主没给 text（老版本）时按行兜底，提示词仍有内容', async () => {
+    const body = pendingBody();
+    delete body.data.text;
+    const { calls, fetchImpl } = routedFetch({ pendingBody: body });
+    const plugin = pluginWith(fetchImpl);
+    const ctx = fakeCtx();
+    await plugin.rpc.setWebhook(ctx, { url: URL_OK });
+    await plugin.rpc.claim(ctx, {});
+
+    const post = calls.find((c) => c.init?.method === 'POST');
+    const prompt = JSON.parse(post.init.body).prompt;
+    assert.match(prompt, /可领 p1（k1） #7 第1轮/);
+    assert.match(prompt, /localtask show --id/);
   });
 
   test('取不到 pending 仍触发 webhook，消息体写明原因', async () => {
@@ -264,9 +301,10 @@ describe('preview rpc', () => {
     const p1 = out.groups.find((g) => g.cwd === 'D:\\work\\p1');
     assert.equal(p1.label, 'p1');
     assert.equal(p1.ready, 1);
-    assert.match(out.prompt, /localtask get --cwd "D:\\work\\p2"/);
-    assert.match(out.prompt, /待领取：2 个目录/);
-    assert.match(out.prompt, /正在跑：1 条/);
+    assert.match(out.prompt, /D:\\work\\p2/, '宿主原文里带着目录');
+    assert.match(out.prompt, /localtask get --cwd/);
+    assert.match(out.prompt, /正在跑 1 条/);
+    assert.ok(out.prompt.startsWith(pendingBody().data.text));
   });
 
   test('预览的提示词与触发时发出的逐字一致', async () => {

@@ -46,6 +46,8 @@ export interface PendingView {
   tasks: PendingTaskRow[];
   claimedTotal: number;
   claimed: ClaimedTaskRow[];
+  /** 宿主给的逐字原文（= `nx-kv localtask pending` 的输出）；老宿主没有这字段。 */
+  text: string;
 }
 
 /** 一个 cwd 上能领到的活（设置页展示 + webhook 消息共用）。 */
@@ -123,45 +125,44 @@ export function groupByCwd(view: PendingView): CwdGroup[] {
 /**
  * 触发时随 webhook 一起发给 bot 的提示词（正文就是这段，逐字发送）。
  *
- * 口径：**正在跑的任务只是提醒**——那些活儿已经有人在干了，提醒的作用是
- * 「别重复领」，**不是**让 bot 去替别人 `localtask done`（那会把别人的活儿
- * 提前收掉）。真正该由 bot 做的只有一件事：去待领取的目录领活，干完自己回填。
+ * 口径（任务 #261）：**正文就是 `nx-kv localtask pending` 的输出原文**——
+ * 宿主给什么就发什么。插件不再自己拼「待领取 / 正在跑 / 做法」那套结构：
+ * 拼出来的行格式一旦宿主改了就会漂，而 bot 要的本来就是命令本身的输出。
+ *
+ * 原文之后只补一份**能跑的 CLI 命令清单**：说清「现在是什么状态」+「有哪些命令可用」，
+ * 至于怎么干、派几个 worker、先看哪条——那是 bot 自己的判断，这里不替它决定。
  */
-export function buildPrompt(view: PendingView, groups: CwdGroup[]): string {
-  const claimed = view.claimed || [];
-  const readyCount = groups.reduce((n, g) => n + g.ready, 0);
+export function buildPrompt(view: PendingView): string {
+  const body = (view.text || '').trim() || fallbackText(view);
+  return [body, '', ...PROMPT_TAIL].join('\n');
+}
+
+/** 原文之后补的命令清单：只说有哪些命令能跑，不规定流程。 */
+const PROMPT_TAIL: readonly string[] = [
+  '可用的 nx-kv 命令（按需自己判断）：',
+  '- nx-kv localtask pending —— 当前状态：可领任务 + 正在跑的任务',
+  '- nx-kv localtask show --id <编号> --cwd "<目录>" —— 看一条任务的正文与轮次',
+  '- nx-kv localtask get --cwd "<目录>" —— 领一条任务（运行时交付原文 / 上下文 / 附件都在这里）',
+  '- nx-kv localtask done --id <编号> --cwd "<目录>" --summary "<总结>" —— 回填完成',
+  '- nx-kv localtask attachments --id <编号> —— 任务附件清单',
+];
+
+/** 宿主没给 `text`（老版本）时的兜底：按行列任务，不复刻宿主那套行格式。 */
+function fallbackText(view: PendingView): string {
   const lines: string[] = [];
-
-  lines.push(`待领取：${groups.length} 个目录 / ${readyCount} 条可领`);
-  if (groups.length) {
-    for (const g of groups) {
-      const blocked = g.blocked ? `，${g.blocked} 条被闸门挡住` : '';
-      lines.push(`- ${g.cwd}（${g.ready} 条可领${blocked}）`);
-      lines.push(`  nx-kv localtask get --cwd "${g.cwd}"`);
+  if (!view.tasks.length) lines.push('（没有待领取任务）');
+  else {
+    for (const t of view.tasks) {
+      lines.push(
+        `${t.ready ? '可领' : '被挡'} ${t.topic}（${t.topicKey}） #${t.id} 第${t.round}轮 ${t.cwd || '（全局池）'} · ${t.title}`,
+      );
     }
-  } else {
-    lines.push('- （没有待领取任务，别空转）');
   }
-  lines.push('');
-
+  const claimed = view.claimed || [];
   if (claimed.length) {
-    lines.push(`正在跑：${claimed.length} 条`);
-    lines.push('（提醒：这些已经有人在跑了，别重复领，也不用替它们 done）');
-    for (const t of claimed) {
-      lines.push(`- #${t.id} @ ${t.cwd}`);
-    }
-  } else {
-    lines.push('正在跑：0 条');
+    lines.push('', `正在跑 ${view.claimedTotal} 条：`);
+    for (const t of claimed) lines.push(`#${t.id} @ ${t.cwd}`);
   }
-  lines.push('');
-
-  lines.push('做法：');
-  if (groups.length) {
-    lines.push('1. 对上面每个目录各跑一次 `nx-kv localtask get --cwd "<目录>"` 领活；领到哪条算哪条。');
-  } else {
-    lines.push('1. 当前没有可领任务，报告一句就收尾，不要空转。');
-  }
-  lines.push('2. 领到的任务按交付原文干完，干完立刻 `nx-kv localtask done --id <编号> --summary "<总结>"` 回填，不要把任务留在 claimed。');
   return lines.join('\n');
 }
 
@@ -202,6 +203,7 @@ export function parsePendingResponse(raw: unknown): PendingView {
       claimedBy: text(r.claimedBy),
       claimedByName: text(r.claimedByName),
     })),
+    text: text(data.text),
   };
 }
 
@@ -286,7 +288,7 @@ export async function loadPendingSnapshot(
           fetchedAt: deps.now ? deps.now() : Date.now(),
           view,
           groups,
-          prompt: buildPrompt(view, groups),
+          prompt: buildPrompt(view),
         },
       };
     } catch (e) {
