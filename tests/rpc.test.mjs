@@ -152,6 +152,9 @@ describe('claim rpc', () => {
     assert.equal(body.pending.tasks.length, 2);
     assert.equal(body.pending.claimedTotal, 1);
     assert.deepEqual(body.cwds.map((g) => g.cwd).sort(), ['D:\\work\\p1', 'D:\\work\\p2']);
+    // Orca 只把 body 的前 4096 字符交给 bot，prompt 必须排在最前面。
+    assert.equal(Object.keys(body)[0], 'prompt', 'prompt 是消息体的第一个键');
+    assert.equal(Object.keys(body)[1], 'message', 'message 紧随其后');
     // 提示词正文 = 宿主 pending 的逐字原文，后面补一份能跑的 CLI 命令清单。
     assert.ok(body.prompt.startsWith(pendingBody().data.text), '正文就是宿主 pending 的原文');
     assert.match(body.prompt, /localtask show --id/);
@@ -205,6 +208,29 @@ describe('claim rpc', () => {
     const prompt = JSON.parse(post.init.body).prompt;
     assert.match(prompt, /可领 p1（k1） #7 第1轮/);
     assert.match(prompt, /localtask show --id/);
+  });
+
+  test('清单很长时提示词卡在 4096 字符内，且命令清单完整保留', async () => {
+    const body = pendingBody();
+    // 造一份超过 Orca 截断线（4096 字符）的宿主原文。
+    body.data.text = Array.from({ length: 200 }, (_, i) =>
+      `可领 p${i}（k${i}） #${i} 第1轮 2026-12-12 10:00:00 D:\\work\\p${i} · 任务标题${i}`,
+    ).join('\n');
+    assert.ok(body.data.text.length > 4096);
+    const { calls, fetchImpl } = routedFetch({ pendingBody: body });
+    const plugin = pluginWith(fetchImpl);
+    const ctx = fakeCtx();
+    await plugin.rpc.setWebhook(ctx, { url: URL_OK });
+    await plugin.rpc.claim(ctx, {});
+
+    const post = calls.find((c) => c.init?.method === 'POST');
+    const sent = JSON.parse(post.init.body);
+    assert.ok(sent.prompt.length <= 4096, `提示词长度 ${sent.prompt.length} 应不超过 4096`);
+    // 命令清单是固定长度，必须在截断后仍完整。
+    assert.match(sent.prompt, /nx-kv localtask attachments --id <编号>/);
+    assert.match(sent.prompt, /清单过长已截断/);
+    // 被截掉的清单正文，bot 可自己再跑一次 pending 拿全量——提示词里要说清这一点。
+    assert.match(sent.prompt, /跑 `nx-kv localtask pending` 看全量/);
   });
 
   test('取不到 pending 仍触发 webhook，消息体写明原因', async () => {

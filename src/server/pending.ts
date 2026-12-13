@@ -13,6 +13,18 @@ export const DEFAULT_HOST = 'http://127.0.0.1:7877';
 /** 一次最多带多少条待领取进 webhook（正文一长，消息体别失控）。 */
 export const PENDING_LIMIT = 50;
 
+/**
+ * Orca 交给 bot 的 webhook 正文上限（字符）。
+ *
+ * Orca 把 webhook body 序列化后**整段截到这个长度**再放进 fence
+ * （`Everything between the markers` 那段就是它），超出部分直接丢弃。
+ * 所以提示词既要排在消息体最前面，自己也必须留出 JSON 转义的余量。
+ */
+export const ORCA_FENCE_MAX = 4096;
+
+/** `pick=body.prompt` 时 Orca 在正文前加的字段名（`body.prompt: `）。 */
+export const PICK_PREFIX = 'body.prompt: ';
+
 export interface PendingTaskRow {
   topic: string;
   topicKey: string;
@@ -131,10 +143,48 @@ export function groupByCwd(view: PendingView): CwdGroup[] {
  *
  * 原文之后只补一份**能跑的 CLI 命令清单**：说清「现在是什么状态」+「有哪些命令可用」，
  * 至于怎么干、派几个 worker、先看哪条——那是 bot 自己的判断，这里不替它决定。
+ *
+ * 但**光发提示词不够**：Orca 把 webhook body 放在 fence 里标成「information, not
+ * instructions」，bot 真正执行的是它自己那张自动化卡片的 prompt。所以这条消息是
+ * 「状态 + 命令」的资料，不是指令；要让 bot 照着做，得在 Orca 侧卡片里写明
+ * 「以消息体里的 prompt 为准」。README 有对应配置说明。
  */
 export function buildPrompt(view: PendingView): string {
   const body = (view.text || '').trim() || fallbackText(view);
-  return [body, '', ...PROMPT_TAIL].join('\n');
+  const tail = PROMPT_TAIL.join('\n');
+  const full = [body, '', tail].join('\n');
+  if (fitsFence(full)) return full;
+
+  // 超预算时先砍清单正文、保留命令清单：命令清单是固定长度且必须完整，
+  // 清单被砍掉的部分 bot 可以自己再跑一次 pending 拿全量。
+  const note = '…（清单过长已截断；跑 `nx-kv localtask pending` 看全量）';
+  const room = budgetFor(tail, note);
+  let cut = body.slice(0, Math.max(0, room));
+  let prompt = [cut, note, '', tail].join('\n');
+  // JSON 转义（Windows 路径里的 `\`）会让字符数变多，二分到真正放得下为止。
+  while (cut.length > 0 && !fitsFence(prompt)) {
+    cut = cut.slice(0, Math.floor(cut.length * 0.9));
+    prompt = [cut, note, '', tail].join('\n');
+  }
+  return prompt;
+}
+
+/**
+ * 提示词放进 Orca fence 时是否完整。
+ *
+ * 两种引用方式都要放得下：
+ * - `pick=body.prompt`：fence 里只有 `body.prompt: <JSON 字符串>`；
+ * - 整段 body：prompt 是第一个键，序列化后前面只有 `{` 与 `"prompt": `。
+ * 按两种里更紧的算（留 64 字符余量给截断标记与外壳）。
+ */
+function fitsFence(prompt: string): boolean {
+  const quoted = JSON.stringify(prompt).length;
+  return PICK_PREFIX.length + quoted + 64 <= ORCA_FENCE_MAX;
+}
+
+/** 正文还能占多少「原始字符」（按最坏情况估算，最终由 fitsFence 校验）。 */
+function budgetFor(tail: string, note: string): number {
+  return Math.max(0, ORCA_FENCE_MAX - PICK_PREFIX.length - 64 - tail.length - note.length - 3);
 }
 
 /** 原文之后补的命令清单：只说有哪些命令能跑，不规定流程。 */
@@ -298,7 +348,13 @@ export async function loadPendingSnapshot(
   return { ok: false, error: lastError || '没有可用的宿主地址', snapshot: null };
 }
 
-/** 触发时发给 webhook 的请求体：待领取清单 + 按 cwd 分组 + 提示词正文。 */
+/**
+ * 触发时发给 webhook 的请求体：提示词正文 + 待领取清单 + 按 cwd 分组。
+ *
+ * **键序有意义**：Orca 只把 body 的前 4096 字符交给 bot（见 ORCA_FENCE_MAX），
+ * 所以 `prompt` 必须排在第一个，`message` 紧随其后；`pending` / `cwds`
+ * 是给 Orca 侧做结构化处理用的，被截掉也不影响 bot 按提示词干活。
+ */
 export function buildClaimPayload(
   snapshot: PendingSnapshot | null,
   pendingError: string,
@@ -306,18 +362,22 @@ export function buildClaimPayload(
 ): Record<string, unknown> {
   if (!snapshot) {
     return {
+      prompt: '',
+      message: `取不到 localtask pending：${pendingError}`,
       action: 'claim',
       source: 'nx-kv-ade',
       at,
       pending: null,
       cwds: [],
-      prompt: '',
-      message: `取不到 localtask pending：${pendingError}`,
     };
   }
   const { view, groups, prompt } = snapshot;
   const readyCount = view.tasks.filter((t) => t.ready).length;
   return {
+    prompt,
+    message:
+      `可领 ${readyCount} 条 / 共 ${view.total} 条待领取（${groups.length} 个目录），` +
+      `正在跑 ${view.claimedTotal} 条`,
     action: 'claim',
     source: 'nx-kv-ade',
     at,
@@ -335,9 +395,5 @@ export function buildClaimPayload(
       blocked: g.blocked,
       tasks: g.tasks,
     })),
-    prompt,
-    message:
-      `可领 ${readyCount} 条 / 共 ${view.total} 条待领取（${groups.length} 个目录），` +
-      `正在跑 ${view.claimedTotal} 条`,
   };
 }

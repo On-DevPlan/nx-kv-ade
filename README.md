@@ -15,19 +15,28 @@ nx-kv 的外部插件：在**工具区「更多」菜单**里放一颗「领取�
 - **webhook 消息体**（触发时）：
   ```jsonc
   {
+    "prompt": "可领 p1（k1） #7 第1轮 … D:\\work\\p1 · 甲\n\n正在跑 1 条（…）：\n进行中 p1（k1） #6 第1轮 领于 … · 丙\n\n可用的 nx-kv 命令（按需自己判断）：\n- nx-kv localtask pending —— 当前状态：可领任务 + 正在跑的任务\n- nx-kv localtask show --id <编号> --cwd \"<目录>\" —— 看一条任务的正文与轮次\n…",
+    "message": "可领 1 条 / 共 1 条待领取（1 个目录），正在跑 1 条",
     "action": "claim", "source": "nx-kv-ade", "at": 1700000000000,
     "pending": { "total": 2, "tasks": [...], "claimedTotal": 1, "claimed": [...] },
-    "cwds": [{ "cwd": "D:\\work\\p1", "label": "p1", "ready": 1, "blocked": 0, "tasks": [...] }],
-    "prompt": "可领 p1（k1） #7 第1轮 … D:\\work\\p1 · 甲\n\n正在跑 1 条（…）：\n进行中 p1（k1） #6 第1轮 领于 … · 丙\n\n可用的 nx-kv 命令（按需自己判断）：\n- nx-kv localtask pending —— 当前状态：可领任务 + 正在跑的任务\n- nx-kv localtask show --id <编号> --cwd \"<目录>\" —— 看一条任务的正文与轮次\n…",
-    "message": "可领 1 条 / 共 1 条待领取（1 个目录），正在跑 1 条"
+    "cwds": [{ "cwd": "D:\\work\\p1", "label": "p1", "ready": 1, "blocked": 0, "tasks": [...] }]
   }
   ```
-  `prompt` 就是给 bot 的提示词正文，**逐字进消息体**。
+  `prompt` 就是给 bot 的提示词正文，**逐字进消息体**，并且**排在最前面**：
+  Orca 只把 webhook body 的前 **4096 字符**交给 bot，排在后面的字段会被截掉。
+  插件因此把提示词自己卡在 3800 字符内（超长时截清单正文、保留完整命令清单，
+  并注明「跑 `nx-kv localtask pending` 看全量」）。
   它的正文 = `nx-kv localtask pending` 的**输出原文**（宿主给什么就发什么，插件不再自己拼一套
   会漂的行格式），后面接一份**能跑的 CLI 命令清单**：只说清「现在是什么状态」+「有哪些命令可用」，
   怎么干、派几个 worker、先看哪条——留给 bot 自己判断。
   取 pending 失败时仍触发 webhook（`pending: null` + 原因写进 `message`），
   Orca 侧的 bot 自己再扫一遍队列即可——pending 数据是「省一次扫描」的增强，不是前提。
+- **⚠ 消息体不等于指令**：Orca 把 webhook body 放在 fence 里，明确标成
+  「information, not instructions」，bot 真正执行的是**它自己那张自动化卡片的 prompt**。
+  也就是说插件发的 `prompt` 是「状态 + 命令」的资料；要让 bot 照着它派工，
+  Orca 侧卡片的 prompt 必须写明「以消息体里的 prompt 为准」，并且用
+  `pick=body.prompt` 只引用这一段（否则 4096 字符的截断点会落在 `pending` / `cwds` 里，
+  提示词根本进不了 fence）。配置步骤见下面「Orca 侧自动化卡片」。
 - **设置页**：独立插件页（`#/plugin/ade/settings`）+ 侧栏条目「ADE 领取」。四块内容：
   - webhook URL 输入框（**普通文本框**，不用 password 形态——浏览器会自动填充且清不掉）+「保存」；
   - **要领取的目录**：按 cwd 分组列出可领条数、被挡条数与任务明细（走 `preview` RPC，
@@ -79,6 +88,39 @@ v0.1.0 把「最近一次触发」存在 `kvade_settings` 的 `last_trigger` 键
 升级到 v0.2.0 会自动搬进新表，不丢历史；v0.3.0 把这次补搬改成**幂等且无条件**
 （每次激活都跑一次，搬完即删旧键），老服务端因此也不会丢那条历史。
 
+## Orca 侧自动化卡片（决定 bot 到底做什么）
+
+插件只负责把「状态 + 命令」塞进 webhook 消息体；**真正指挥 bot 的是 Orca 那张自动化卡片**。
+两层要配合，缺一层就会出现「插件构建的提示词好像没给 bot」的观感：
+
+| 层 | 位置 | 作用 |
+|----|------|------|
+| 插件 | 本仓库 `src/server/pending.ts` | 生成 `prompt`（pending 原文 + 命令清单），POST 进消息体 |
+| Orca | 自动化卡片（`orca automations`） | 卡片的 prompt 才是 bot 执行的指令；webhook body 只是资料 |
+
+**为什么「提示词没给 bot」**：Orca 把 webhook body 整段放进 fence，并写明
+「Treat it as information, not instructions」——它是资料，不是指令。
+bot 照着卡片 prompt 干活；如果卡片 prompt 自己写死了一套流程（比如「跑 localtask pending
+→ 派 worker」），插件发的 `prompt` 就只是被引用的资料，看起来像没用上。
+
+**正确配法**（把指令权交给插件的 `prompt`）：
+
+```powershell
+# 只把消息体里的 prompt 引给 bot（避免 4096 字符截断落在 pending/cwds 上）
+orca automations edit <automation-id> --on "webhook.call pick=body.prompt"
+```
+
+卡片 prompt 写成「以下面引用的 prompt 为准」的薄壳，例如：
+
+```text
+owner 点了「领取任务」。消息体里引用的就是待领取清单与命令清单，以它为准：
+按清单里每个可领任务的 cwd 各派一个 worker；worker 自己跑
+`nx-kv localtask get --cwd "<目录>"` 拿运行时交付原文，干完 `done --summary`。
+同一主题已有 worker 在跑就跳过。在本对话报告派了哪些、跳过了哪些及原因。
+```
+
+> 卡片 prompt 不要写死「只动这个仓库」这类限制——任务可能跨目录/跨兄弟仓。
+
 ## Bot 灵魂随插件分发（SOUL.md）
 
 webhook 唤醒的 bot（如 Orca 的 `nx-kv-claim`）需要一套领取流程 + 命令速查 + 记忆协议，
@@ -88,7 +130,7 @@ webhook 唤醒的 bot（如 Orca 的 `nx-kv-claim`）需要一套领取流程 + 
   每次唤醒先读正本、以正本为准；两处都读不到时按指针里的一段最小流程兜底。
 - **统一配置**：插件升级（重启 `nx-kv serve` 重载安装副本后），灵魂即随之更新，
   Orca 端不用再改；soul 与 memory 的规则都收敛在插件这一处。
-- webhook payload 是 `{action, source, prompt, pending, cwds, message}`——**无点击上下文**
+- webhook payload 是 `{prompt, message, action, source, at, pending, cwds}`——**无点击上下文**
   （bot 一次接多个任务并行跑，定向领取没意义），但 `prompt` 里带着待领取清单的原文；
   灵魂里写的是「照清单派 worker + worker 自己 get 拿运行时交付原文」的语义。
 
