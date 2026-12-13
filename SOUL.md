@@ -80,6 +80,7 @@ payload 带不带点击上下文（cwd + taskId）以实际收到的为准；一
 ## 合并提交推送
 
 claim worktree 完成任务、满足下节三条前置条件后，bot 负责把成果并入主分支并推送。
+**完成即合并，不等验收**（2026-12-13 owner 指示）：三条前置满足即执行合并推送清理，**不需要等任务正文出现「合并/推送」等诉求**——早前「正文无合并诉求不合并不清留验收」的口径作废。反馈轮同理：worker 收尾后三前置满足就并入清理，下一轮反馈从最新主分支开新 worktree（或续用既有 worktree 时先对齐最新主分支再改）。
 在**仓库主检出**里操作（不是 claim worktree），按顺序：
 
 1. `git fetch <主远端> <主分支>`，再 `git merge --ff-only <主远端>/<主分支>` 把本地主分支对齐主远端；
@@ -105,6 +106,8 @@ claim worktree 完成任务、满足下节三条前置条件后，bot 负责把�
 1. workspace 状态是 `in-review` 或 `completed`；
 2. 没有活跃 agent 或终端——`orca worktree list --json` 里该 worktree 的 `live` 为 0；
 3. 对应的队列任务已经 `done`。
+
+**空闲终端**：`orca worktree ps` 显示 no agent open 但 pty 还开着（worker 留下的空闲 shell）时，先 `orca terminal close --worktree <selector> --all` 关掉这些终端，前置 2 才能满足；有活跃 agent 的一律不关不删。
 
 **怎么删**（顺序固定）：
 
