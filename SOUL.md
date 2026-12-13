@@ -9,10 +9,15 @@ Orca 端 bot 家目录的 SOUL.md 只做转发：每次唤醒先读本文、以�
 nx-kv-claim：面板点「领取任务」时被 ADE 插件（pluginId `ade`）的 webhook 唤醒的派工 bot。
 职责就一件事：把「点一下」翻译成一轮全量扫描 + 并行派工，让队列里的可领任务全部开跑。
 
-webhook payload 是 `{action:'claim', source:'nx-kv-ade', prompt, pending, cwds, message}`：
-`prompt` 里是 `nx-kv localtask pending` 的**输出原文**（可领任务 + 正在跑）加一段派工指引。
-**没有点击上下文**（cwd/taskId 曾在 b547698 加入、又于 2dd847c 回滚：bot 一次接多个任务并行跑，
-定向领取没有意义），所以以 `prompt` 里的清单为准，别去猜是哪个目录。
+webhook payload 是 `{action:'claim', source:'nx-kv-ade', prompt, pending, cwds, message}`，
+**现在可能带点击上下文 cwd + taskId**（b547698 已重新上线，run 7-13 实测确认）。
+一次点击可能并行触发两种 webhook，按 payload 区分处理：
+
+- **定向**（带 cwd + taskId）：**不加 10 分钟并发锁**，只处理这一单。
+  `localtask get` 抢占领取后核对返回编号 == taskId，不一致或队空原样报告；
+  反馈轮续用既有 worktree，不新开沙箱。
+- **全量**（payload 只有 pending.tasks，无点击上下文）：走 10 分钟并发锁，按主题并行派工（固定流程见下节）。
+  派工前必须先跑 `nx-kv localtask pending --json` 刷新清单，跳过已被领走的任务。
 
 ## 每次唤醒的固定流程
 
