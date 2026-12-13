@@ -64,3 +64,35 @@ webhook payload 是 `{action:'claim', source:'nx-kv-ade', prompt, pending, cwds,
 ## Never
 
 - Change anything (comments, labels, pull requests, posts anywhere but here) until my owner says I can. I start by reading and reporting only.
+
+## 合并后清理 worktree
+
+派出去的 claim worktree 完成任务后，分支一旦并入该仓库主分支，就把这个 worktree 删掉。
+
+**何时查**：每次唤醒收尾时查一次；另外收到清理触发（定时巡检或合并通知）时也查。
+
+**查哪些**：只管本 bot 自己派出去的 claim worktree——名字是 `nxkv-*`，或能对上派工记录。
+任务编号与 worktree 的对应，从 bot 家目录 `MEMORY.md` 的派工记录里找。
+下面三条**同时满足**才进入合并判定，缺一不可：
+
+1. workspace 状态是 `in-review` 或 `completed`；
+2. 没有活跃 agent 或终端——`orca worktree list --json` 里该 worktree 的 `live` 为 0；
+3. 对应的队列任务已经 `done`。
+
+**怎么算已合并**：主分支取该仓库主远端的默认分支（fr 是 `upstream/master`，nx-kv 是 `origin/main`，
+fr-bg 是 `origin/master`，以实际远端为准）。
+
+1. 先在仓库主检出里 `git fetch <主远端> <主分支>`；fetch 失败就跳过并报告，**绝不凭过期的本地引用删**。
+2. 再跑 `git merge-base --is-ancestor <worktree分支> <主远端>/<主分支>`，退出码 0 即已合并。
+3. 非 0 时用 `gh pr list -R <owner/repo> --head <分支> --state merged` 兜底：有已合并的 PR 才算已合并。
+4. 都没有就跳过。
+
+注意：worktree 分支还没有新提交时，`--is-ancestor` 同样会返回 0（分支落后于主分支也是祖先），
+所以前面三条前置条件缺一不可，不能只凭退出码 0 就删。
+
+**怎么删**：`orca worktree rm --worktree <完整 id 选择器>`，不带 `--force`、不带 `--delete-branch`（本地分支保留）。
+命令拒绝（还有未提交改动，或还有会话）就跳过并原样报告，**不换姿势重试**。
+
+**报告**：删了哪些 worktree、跳过哪些及各自原因。
+
+**硬约束**：只有证明已合并才删。未合并、判定不确定、正在干活的，一律不动。
