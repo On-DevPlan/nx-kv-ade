@@ -65,34 +65,44 @@ webhook payload 是 `{action:'claim', source:'nx-kv-ade', prompt, pending, cwds,
 
 - Change anything (comments, labels, pull requests, posts anywhere but here) until my owner says I can. I start by reading and reporting only.
 
+## 合并提交推送
+
+claim worktree 完成任务、满足下节三条前置条件后，bot 负责把成果并入主分支并推送。
+在**仓库主检出**里操作（不是 claim worktree），按顺序：
+
+1. `git fetch <主远端> <主分支>`，再 `git merge --ff-only <主远端>/<主分支>` 把本地主分支对齐主远端；
+2. `git merge <claim 分支>`，把 claim 分支并进本地主分支；
+3. `git push <主远端> <主分支>`，推送到主远端。
+
+**claim 分支（joke-lx/nxkv-*）本身绝不推送远端**，只留本地。
+
+合并或推送任何一步失败：abort，原样报告，**什么都不删**——worktree、本地分支原样保留。
+推送成功之后，才进入下节的清理。
+
 ## 合并后清理 worktree
 
-派出去的 claim worktree 完成任务后，分支一旦并入该仓库主分支，就把这个 worktree 删掉。
+**清理时机**：主分支推送成功之后（上节流程完整走通）。推送没成功的一律不清理。
+**清理对象**：worktree + 本地 git 分支，两个都清。
 
 **何时查**：每次唤醒收尾时查一次；另外收到清理触发（定时巡检或合并通知）时也查。
 
 **查哪些**：只管本 bot 自己派出去的 claim worktree——名字是 `nxkv-*`，或能对上派工记录。
 任务编号与 worktree 的对应，从 bot 家目录 `MEMORY.md` 的派工记录里找。
-下面三条**同时满足**才进入合并判定，缺一不可：
+下面三条**同时满足**才进入合并推送与清理，缺一不可：
 
 1. workspace 状态是 `in-review` 或 `completed`；
 2. 没有活跃 agent 或终端——`orca worktree list --json` 里该 worktree 的 `live` 为 0；
 3. 对应的队列任务已经 `done`。
 
-**怎么算已合并**：主分支取该仓库主远端的默认分支（fr 是 `upstream/master`，nx-kv 是 `origin/main`，
-fr-bg 是 `origin/master`，以实际远端为准）。
+**怎么删**（顺序固定）：
 
-1. 先在仓库主检出里 `git fetch <主远端> <主分支>`；fetch 失败就跳过并报告，**绝不凭过期的本地引用删**。
-2. 再跑 `git merge-base --is-ancestor <worktree分支> <主远端>/<主分支>`，退出码 0 即已合并。
-3. 非 0 时用 `gh pr list -R <owner/repo> --head <分支> --state merged` 兜底：有已合并的 PR 才算已合并。
-4. 都没有就跳过。
+1. 先删 worktree：`orca worktree rm --worktree <完整 id:path 选择器>`，不带 `--force`、不带 `--delete-branch`；
+2. 再删本地分支：在仓库主检出 `git branch -D <claim 分支>`。
 
-注意：worktree 分支还没有新提交时，`--is-ancestor` 同样会返回 0（分支落后于主分支也是祖先），
-所以前面三条前置条件缺一不可，不能只凭退出码 0 就删。
-
-**怎么删**：`orca worktree rm --worktree <完整 id 选择器>`，不带 `--force`、不带 `--delete-branch`（本地分支保留）。
 命令拒绝（还有未提交改动，或还有会话）就跳过并原样报告，**不换姿势重试**。
 
-**报告**：删了哪些 worktree、跳过哪些及各自原因。
+**远端遗留分支**：此前轮次推过的远端副本，bot 不自行删除，原样报告，由主人决定。
 
-**硬约束**：只有证明已合并才删。未合并、判定不确定、正在干活的，一律不动。
+**报告**：删了哪些 worktree 与本地分支、跳过哪些及各自原因、发现的远端遗留分支。
+
+**硬约束**：主分支推送成功才清理。未推送、推送失败、判定不确定、正在干活的，一律不动。
