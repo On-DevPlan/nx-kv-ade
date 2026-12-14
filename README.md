@@ -42,8 +42,8 @@ nx-kv 的外部插件：在**工具区「更多」菜单**里放一颗「领取�
   粘给**另一台 Orca 主机上的 bot**，那个 bot 照着就能把 nx-kv + 本插件 + 自动化卡片整套装好。
   详见下面「插件自带的提示词」。
 - **设置页**：独立插件页（`#/plugin/ade/settings`）+ 侧栏条目「ADE 领取」。几块内容：
-  - **提示词**（第一张卡片）：自带提示词列表，每条一颗「复制」按钮；正文同时显示出来，
-    复制失败时可以手动全选复制；
+  - **提示词**（第一张卡片）：自带提示词列表，每条一行（标题 + 文件名 + 一颗小「复制」按钮），
+    平时不显示正文；只有复制失败时才展开正文供手动全选复制；
   - webhook URL 输入框（**普通文本框**，不用 password 形态——浏览器会自动填充且清不掉）+「保存」；
   - **要领取的目录**：按 cwd 分组列出可领条数、被挡条数与任务明细（走 `preview` RPC，
     数据来自宿主 `GET /api/localtasks/pending`）；宿主没起来时显示原因 + 「刷新」；
@@ -135,8 +135,8 @@ owner 粘给**另一台 Orca 主机上的新 bot**，那个 bot 照着就能把
 1. 先试 `navigator.clipboard.writeText(text)`；
 2. 不行（面板可能不是安全上下文，或权限被拒）→ **降级路径**：
    临时 `textarea` + `document.execCommand('copy')`；
-3. 还不行 → 报错，并**把文本框全选**，提示用户手动 `Ctrl+C`（提示词正文本来就显示在页面上，
-   可以直接选中复制）。
+3. 还不行 → 报错，并**把那一条的正文展开出来并全选**，提示用户手动 `Ctrl+C`。
+   平时正文不显示，只有复制失败才会展开。
 
 成功 / 失败都有**可见反馈**（页面底部的提示行 + 宿主 toast）。
 
@@ -217,18 +217,29 @@ nx-kv 队列 + 本插件的完整闭环，不用来读本仓库的源码。
 - 内容上不重复本文：插件的内部细节（消息体字段、设置页每块干什么、宿主地址发现）
   仍在本文，两边互相指路。
 
-本文件、`orca-bot-guide.md`、`init-prompt.md` 与 `SOUL.md` 都随 npm 包分发
+本文件、`orca-bot-guide.md`、`init-prompt.md` 都随 npm 包分发
 （见 `package.json` 的 `files`），所以从 npm 装插件的机器上也能直接读到，不用再 clone 仓库。
 
-## Bot 灵魂随插件分发（SOUL.md）
+## 灵魂正本在仓库里，不随 npm 包分发（SOUL.md）
 
 webhook 唤醒的 bot（如 Orca 的 `nx-kv-claim`）需要一套领取流程 + 命令速查 + 记忆协议，
-这就是 bot 的「灵魂」。本仓库根目录的 **`SOUL.md` 是灵魂正本**，随插件版本演进：
+这就是 bot 的「灵魂」。**`SOUL.md` 是灵魂正本，留在本仓库根目录**，随仓库版本演进；
+它**不在 npm 包里**（`files` 里没有它）。
 
-- **Orca 端只留薄指针**：bot 家目录的 `SOUL.md` 写两行路径（安装副本 / 开发 clone），
-  每次唤醒先读正本、以正本为准；两处都读不到时按指针里的一段最小流程兜底。
-- **统一配置**：插件升级（重启 `nx-kv serve` 重载安装副本后），灵魂即随之更新，
-  Orca 端不用再改；soul 与 memory 的规则都收敛在插件这一处。
+从 npm 装插件时怎么拿到灵魂：
+
+```powershell
+# 方式一：让插件从 GitHub 装（clone 下来的是完整仓库，根目录有 SOUL.md）
+nx-kv plugin add github:On-DevPlan/nx-kv-ade
+
+# 方式二：直接 clone 仓库，读根目录的 SOUL.md
+git clone https://github.com/On-DevPlan/nx-kv-ade
+```
+
+- **Orca 端薄指针**：bot 家目录的 `SOUL.md` 写清正本在哪（源码 clone 的路径），
+  每次唤醒先读正本、以正本为准。
+- **手头没有源码 clone**（只从 npm 装了插件）：家目录的 `SOUL.md` 就直接写流程要点，
+  或者用 `init-prompt.md` 第 8 节「以后每次被唤醒，按什么流程派工」作最小流程。
 - webhook payload 是 `{prompt, message, action, source, at, pending, cwds}`——**无点击上下文**
   （bot 一次接多个任务并行跑，定向领取没意义），但 `prompt` 里带着待领取清单的原文；
   灵魂里写的是「照清单派 worker + worker 自己 get 拿运行时交付原文」的语义。
@@ -283,7 +294,7 @@ scripts/               构建后处理：复制图标 + 断言产物不引用宿
 src/client/            UI 半侧：设置页 + 侧栏条目注册（IIFE）
 src/server/            服务半侧：toolbar 声明、claim RPC、提示词列表 RPC、存储（单文件 ESM）
 tests/                 node:test 用例（webhook 触发 + 插件 RPC + 提示词列表）
-SOUL.md                bot 灵魂正本：Orca 端 bot 读它形成领取流程/命令速查/记忆协议
+SOUL.md                bot 灵魂正本（只在仓库里，不随 npm 包分发）：领取流程/命令速查/记忆协议
 orca-bot-guide.md      给别的 Orca 主机上的 bot 的操作手册：怎么用 nx-kv + 怎么接 webhook
 init-prompt.md         初始化提示词（可粘贴给别的 bot 的一整段话）+ 指向操作手册
 ```

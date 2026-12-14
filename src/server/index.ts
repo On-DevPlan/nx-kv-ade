@@ -30,7 +30,7 @@ import {
 import type { AdePlugin, PluginDeps, PluginToolbarAction, TriggerRecord, WebhookStatus } from './types.js';
 
 export const PLUGIN_ID = 'ade';
-export const PLUGIN_VERSION = '0.5.0';
+export const PLUGIN_VERSION = '0.5.1';
 export const STORAGE_VERSION = 2;
 
 /** 工具区动作：宿主把它放进「更多」菜单，点击时调 rpc 'claim'。 */

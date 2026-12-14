@@ -52,8 +52,13 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
-  /** 每条提示词的文本框（复制失败时好让用户自己全选）。 */
-  const promptBoxes = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  /**
+   * 复制失败的那条提示词 id：只有它才把正文展开出来给用户手动 Ctrl+C。
+   * 平时正文完全不显示——设置页不能被 11KB 提示词撑满。
+   */
+  const [failedPrompt, setFailedPrompt] = useState('');
+  /** 失败次数：连续点同一条时靠它让全选 effect 再跑一次（id 没变，React 不会重渲染）。 */
+  const [failTick, setFailTick] = useState(0);
 
   const icon = useCallback(
     (name: string, size = 13) => api.renderIcon?.(name, size) ?? null,
@@ -168,12 +173,14 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
   /**
    * 复制一条提示词到剪贴板。
    *
-   * 成功 / 失败都要有可见反馈：成功给 note，失败给 error 并把文本框全选，
-   * 让用户能手动 Ctrl+C（Clipboard API 在非安全上下文下会失败）。
+   * 成功：只给 note + toast，正文不出现在页面上。
+   * 失败：才把那条的正文展开成只读 textarea 并全选，让用户手动 Ctrl+C
+   * （Clipboard API 在非安全上下文下会失败）。
    */
   const copyPrompt = async (item: PromptItem) => {
     setError('');
     setNote('');
+    setFailedPrompt('');
     if (!item.text) {
       setError(`「${item.title}」没有正文可复制${item.error ? `：${item.error}` : ''}`);
       return;
@@ -184,15 +191,25 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
       api.toast?.(`已复制：${item.title}`);
       return;
     }
-    const box = promptBoxes.current[item.id];
-    if (box) {
-      box.focus();
-      box.select();
-      box.setSelectionRange(0, item.text.length);
-    }
-    setError(`复制失败：请手动选中「${item.title}」下方的文本框复制（Ctrl+C）`);
-    api.toast?.(`复制失败：${item.title}——请手动选中复制`);
+    // 先切状态把 textarea 渲染出来，全选交给下面的 effect（此时 ref 还没挂上）。
+    setFailedPrompt(item.id);
+    setFailTick((n) => n + 1);
+    setError(`复制失败：已展开「${item.title}」正文，请手动 Ctrl+C`);
+    api.toast?.(`复制失败：${item.title}——已展开正文，请手动复制`);
   };
+
+  /** 复制失败展开的正文框（只在失败时存在）。 */
+  const promptBox = useRef<HTMLTextAreaElement | null>(null);
+
+  // 展开后立刻全选，用户直接 Ctrl+C 就行。failTick 让连续失败也能再全选一次。
+  useEffect(() => {
+    if (!failedPrompt) return;
+    const box = promptBox.current;
+    if (!box) return;
+    box.focus();
+    box.select();
+    box.setSelectionRange(0, box.value.length);
+  }, [failedPrompt, failTick]);
 
   const last = status?.lastTrigger ?? null;
   // 老服务端（插件 server 还没重启）只回 lastTrigger；这时至少把最近一次显示出来。
@@ -215,9 +232,7 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
       <section className="kvade-card">
         <div className="kvade-card-head">
           <b>提示词</b>
-          <span className="kvade-muted">
-            复制给另一台 Orca 主机上的 bot，它照着就能装好整套（nx-kv + 插件 + 自动化卡片）
-          </span>
+          <span className="kvade-muted">复制给另一台 Orca 主机上的 bot，它照着就能装好整套</span>
           <button
             type="button"
             className="kvade-btn kvade-btn-mini"
@@ -237,7 +252,7 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
         {prompts?.prompts.length ? (
           prompts.prompts.map((item) => (
             <div key={item.id} className="kvade-prompt-item">
-              <div className="kvade-row">
+              <div className="kvade-row kvade-prompt-line">
                 <span className="kvade-prompt-title">{item.title}</span>
                 <span className="kvade-muted">{item.file}</span>
                 <button
@@ -251,21 +266,21 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
                   <span>复制</span>
                 </button>
               </div>
-              {item.error ? (
-                <div className="kvade-error">{item.error}</div>
-              ) : (
-                <textarea
-                  className="kvade-prompt kvade-textarea"
-                  readOnly
-                  spellCheck={false}
-                  value={item.text}
-                  rows={12}
-                  aria-label={item.title}
-                  ref={(el) => {
-                    promptBoxes.current[item.id] = el;
-                  }}
-                />
-              )}
+              {item.error ? <div className="kvade-error">{item.error}</div> : null}
+              {/* 兜底：只有复制失败才把正文展开出来，平时一个字符都不占 */}
+              {!item.error && failedPrompt === item.id ? (
+                <>
+                  <div className="kvade-muted">已展开，可手动 Ctrl+C</div>
+                  <textarea
+                    className="kvade-prompt kvade-textarea"
+                    readOnly
+                    spellCheck={false}
+                    value={item.text}
+                    aria-label={item.title}
+                    ref={promptBox}
+                  />
+                </>
+              ) : null}
             </div>
           ))
         ) : (

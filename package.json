@@ -1,6 +1,6 @@
 {
   "name": "nx-kv-ade",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "nx-kv 外部插件：工具区「领取任务」按钮——一键唤醒 Orca 里的 bot 去领 nx-kv 队列里的任务；设置页自带可复制的提示词（初始化提示词）",
   "keywords": [
     "nx-kv",
@@ -49,7 +49,6 @@
     "README.md",
     "init-prompt.md",
     "orca-bot-guide.md",
-    "SOUL.md",
     "LICENSE"
   ],
   "scripts": {

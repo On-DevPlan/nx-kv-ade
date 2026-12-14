@@ -178,16 +178,17 @@
   color: var(--ink-2, #4B515A);
 }
 
-/* 自带提示词：一条 = 标题行 + 一块可全选复制的正文 */
+/* 自带提示词：平时一条 = 一行（标题 + 文件名 + 小「复制」按钮），不占正文高度 */
 .kvade-prompt-item { display: flex; flex-direction: column; gap: 6px; }
+.kvade-prompt-line { gap: 8px; flex-wrap: nowrap; }
 .kvade-prompt-title { font-size: 12px; font-weight: 600; color: var(--ink, #222); }
 
-/* 正文用 textarea（不是 pre）：复制失败时用户能直接全选 Ctrl+C */
+/* 正文只在复制失败时展开（兜底给手动 Ctrl+C），所以高度压到一屏内 */
 .kvade-textarea {
   width: 100%;
   box-sizing: border-box;
-  min-height: 160px;
-  max-height: 420px;
+  min-height: 120px;
+  max-height: 240px;
   overflow: auto;
   resize: vertical;
   background: transparent;

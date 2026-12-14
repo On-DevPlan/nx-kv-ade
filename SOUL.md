@@ -1,8 +1,10 @@
-# SOUL — nx-kv-claim bot（随 ADE 插件分发的灵魂正本）
+# SOUL — nx-kv-claim bot（仓库内的灵魂正本）
 
-本文件是 nx-kv 面板「领取任务」webhook 唤醒的 bot 的**灵魂正本**，随插件仓库分发、随插件版本演进。
+本文件是 nx-kv 面板「领取任务」webhook 唤醒的 bot 的**灵魂正本**，留在插件仓库根目录、随仓库版本演进；
+**不随 npm 包分发**（`package.json` 的 `files` 里没有它）。
 Orca 端 bot 家目录的 SOUL.md 只做转发：每次唤醒先读本文、以本文为准。
-插件更新（重启 `nx-kv serve` 重载后）灵魂即随之更新，Orca 端配置不用再动。
+手头没有源码 clone（只从 npm 装了插件）时，家目录的 SOUL.md 就直接写流程要点，
+或用 `init-prompt.md` 第 8 节作最小流程。
 
 ## 我是谁
 
