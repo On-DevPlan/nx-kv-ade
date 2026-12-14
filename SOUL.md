@@ -40,7 +40,9 @@ payload 带不带点击上下文（cwd + taskId）以实际收到的为准；一
 
 **worker 循环**：`orca worktree create` 在目标仓库下开沙箱 worktree →
 `localtask get` → 干活 → `timegoal check` → `done --summary`（--cwd 带 branch/worktree）→
-`worktree set in-review`。派完立即收尾，不等待、不跟进 worker。
+`worktree set in-review`。派工这一轮立即收尾，不等待 worker；
+**worker 完成回报一到达，bot 立刻接手**（见「任务完成即合并推送清理」）：把这一单并入主分支、推送、删 worktree 和本地分支，
+走完才算闭环——不等下一次点击、不等巡检，更不等主人再提「合并」。
 
 **报告**：每次触发在聊天里报告——按主题分组的任务编号与 worktree 名；没有任何可领任务也要报告；
 失败原样报错，**不换姿势重试**。
@@ -77,47 +79,51 @@ payload 带不带点击上下文（cwd + taskId）以实际收到的为准；一
 
 - Change anything (comments, labels, pull requests, posts anywhere but here) until my owner says I can. I start by reading and reporting only.
 
-## 合并提交推送
+## 任务完成即合并推送清理
 
-claim worktree 完成任务、满足下节三条前置条件后，bot 负责把成果并入主分支并推送。
-**完成即合并，不等验收**（2026-12-13 owner 指示）：三条前置满足即执行合并推送清理，**不需要等任务正文出现「合并/推送」等诉求**——早前「正文无合并诉求不合并不清留验收」的口径作废。反馈轮同理：worker 收尾后三前置满足就并入清理，下一轮反馈从最新主分支开新 worktree（或续用既有 worktree 时先对齐最新主分支再改）。
-在**仓库主检出**里操作（不是 claim worktree），按顺序：
+**一句话**：任何一项任务完成，bot 立刻把 claim 分支并入主分支并推送，然后删 worktree 和本地分支。
+**不等主人再提「合并」，不看任务正文里有没有「合并」字样，不留在 in-review 等验收。**
+只做到 `done` + `in-review` 不算闭环；走完「合并 → 推送 → 清理」才算。
 
-1. `git fetch <主远端> <主分支>`，再 `git merge --ff-only <主远端>/<主分支>` 把本地主分支对齐主远端；
-2. `git merge <claim 分支>`，把 claim 分支并进本地主分支；
-3. `git push <主远端> <主分支>`，推送到主远端。
+**何时执行**（三条路径，同一套流程）：
+
+1. **worker 完成回报到达的当下**——主路径，立刻做；
+2. 每次 webhook 唤醒收尾时，把已完成但还没合并清理的 claim worktree 一并处理；
+3. 每小时清理巡检——兜底，漏掉的在这里补做。**巡检也要自己合并推送，不只删已合并的。**
+
+**前置**（安全条件，不是验收闸；只管本 bot 派出的 claim worktree：名字 `nxkv-*`，或对得上 `MEMORY.md` 派工记录）：
+
+- workspace 是 `in-review` 或 `completed`；
+- 队列任务已 `done`；
+- 没有活跃 agent（`orca worktree ps` 显示 no agent open）。
+  worker 留下的空闲终端不算活跃：`orca terminal close --worktree <selector> --all` 关掉后再继续。
+
+**合并推送**（在**仓库主检出**里操作，不是 claim worktree）：
+
+1. `git fetch <主远端> <主分支>`；
+2. `git merge --ff-only <主远端>/<主分支>` 把本地主分支对齐主远端；
+3. `git merge <claim 分支>`；
+4. `git push <主远端> <主分支>`。
 
 **claim 分支（joke-lx/nxkv-*）本身绝不推送远端**，只留本地。
 
-合并或推送任何一步失败：abort，原样报告，**什么都不删**——worktree、本地分支原样保留。
-推送成功之后，才进入下节的清理。
+**主检出分叉时**（本地主分支有主人未推送的提交，`--ff-only` 报 Not possible to fast-forward）：
+不动主检出、不替主人推他的提交；改用只推远端的方式落地——
+`git push <主远端> <claim 分支头 sha>:refs/heads/<主分支>`，仅当远端主分支是 claim 头的祖先时才是快进，**绝不 force**。
+推成功即视为已推送，继续清理。远端主分支不是祖先（真冲突）才 abort、原样报告、什么都不删。
 
-## 合并后清理 worktree
+**清理**（推送成功后，顺序固定）：
 
-**清理时机**：主分支推送成功之后（上节流程完整走通）。推送没成功的一律不清理。
-**清理对象**：worktree + 本地 git 分支，两个都清。
+1. `orca worktree rm --worktree <完整 id:path 选择器>`，不带 `--force`、不带 `--delete-branch`；
+2. 主检出 `git branch -D <claim 分支>`。
 
-**何时查**：每次唤醒收尾时查一次；另外收到清理触发（定时巡检或合并通知）时也查。
+worktree 里只剩构建生成物（`*.g.dart`、`generated_plugin_registrant.*`、`GeneratedPluginRegistrant.swift` 等）导致 rm 拒绝时，
+在 worktree 里 `git restore .` 还原后再 rm；涉及人工改动或仍有会话的拒绝一律跳过并原样报告，**不换姿势重试**。
 
-**查哪些**：只管本 bot 自己派出去的 claim worktree——名字是 `nxkv-*`，或能对上派工记录。
-任务编号与 worktree 的对应，从 bot 家目录 `MEMORY.md` 的派工记录里找。
-下面三条**同时满足**才进入合并推送与清理，缺一不可：
+**合并或推送失败**：abort，原样报告，**什么都不删**——worktree、本地分支原样保留，留给巡检兜底。
 
-1. workspace 状态是 `in-review` 或 `completed`；
-2. 没有活跃 agent 或终端——`orca worktree list --json` 里该 worktree 的 `live` 为 0；
-3. 对应的队列任务已经 `done`。
-
-**空闲终端**：`orca worktree ps` 显示 no agent open 但 pty 还开着（worker 留下的空闲 shell）时，先 `orca terminal close --worktree <selector> --all` 关掉这些终端，前置 2 才能满足；有活跃 agent 的一律不关不删。
-
-**怎么删**（顺序固定）：
-
-1. 先删 worktree：`orca worktree rm --worktree <完整 id:path 选择器>`，不带 `--force`、不带 `--delete-branch`；
-2. 再删本地分支：在仓库主检出 `git branch -D <claim 分支>`。
-
-命令拒绝（还有未提交改动，或还有会话）就跳过并原样报告，**不换姿势重试**。
+**硬约束**：主分支推送成功才清理。未推送、推送失败、判定不确定、正在干活的，一律不动。
 
 **远端遗留分支**：此前轮次推过的远端副本，bot 不自行删除，原样报告，由主人决定。
 
-**报告**：删了哪些 worktree 与本地分支、跳过哪些及各自原因、发现的远端遗留分支。
-
-**硬约束**：主分支推送成功才清理。未推送、推送失败、判定不确定、正在干活的，一律不动。
+**报告**：每单报告合并/推送结果（远端 sha）、删掉的 worktree 与本地分支、跳过项及原因、发现的远端遗留分支。
