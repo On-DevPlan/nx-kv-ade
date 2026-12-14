@@ -121,6 +121,23 @@ owner 点了「领取任务」。消息体里引用的就是待领取清单与�
 
 > 卡片 prompt 不要写死「只动这个仓库」这类限制——任务可能跨目录/跨兄弟仓。
 
+## 别的 bot 怎么用：操作指南（orca-bot-guide.md）
+
+插件说明书是本文；**`orca-bot-guide.md` 是给别的 Orca 主机上的 bot 看的操作手册**——
+「你的机器上要怎么装、怎么接 webhook、怎么按 nx-kv 队列派工、坏了怎么查」。
+
+它面向的是「一个刚接手这套东西的 bot」：读完一份文档就能跑通
+nx-kv 队列 + 本插件的完整闭环，不用来读本仓库的源码。
+
+- **[orca-bot-guide.md](orca-bot-guide.md)** —— 三分钟上手、派工 SOP、初始化清单、
+  Webhook 与 Orca 自动化卡片的完整配置（`where=` / `contains=` / `pick=` 语法）、
+  命令速查、故障排查。
+- 内容上不重复本文：插件的内部细节（消息体字段、设置页每块干什么、宿主地址发现）
+  仍在本文，两边互相指路。
+
+本文件与 `SOUL.md` 都随 npm 包分发（见 `package.json` 的 `files`），
+所以从 npm 装插件的机器上也能直接读到，不用再 clone 仓库。
+
 ## Bot 灵魂随插件分发（SOUL.md）
 
 webhook 唤醒的 bot（如 Orca 的 `nx-kv-claim`）需要一套领取流程 + 命令速查 + 记忆协议，
@@ -185,6 +202,7 @@ src/client/            UI 半侧：设置页 + 侧栏条目注册（IIFE）
 src/server/            服务半侧：toolbar 声明、claim RPC、存储（单文件 ESM）
 tests/                 node:test 用例（webhook 触发 + 插件 RPC）
 SOUL.md                bot 灵魂正本：Orca 端 bot 读它形成领取流程/命令速查/记忆协议
+orca-bot-guide.md      给别的 Orca 主机上的 bot 的操作手册：怎么用 nx-kv + 怎么接 webhook
 ```
 
 ## License
