@@ -66,3 +66,25 @@ export interface PendingPreview {
   /** 发给 ADE 的提示词正文（逐字进 webhook 消息体） */
   prompt: string;
 }
+
+/** 一条自带提示词（服务端从包根的 md 读出来）。 */
+export interface PromptItem {
+  /** 稳定 id（列表 key 用它）。 */
+  id: string;
+  /** 展示名（复制成功的提示语里也用它）。 */
+  title: string;
+  /** 来源文件名（包根下）。 */
+  file: string;
+  /** 正文；读不到时是空串。 */
+  text: string;
+  /** 读不到时的人话原因；正常是空串。 */
+  error: string;
+}
+
+/** listPrompts rpc 的返回。 */
+export interface PromptList {
+  ok: boolean;
+  /** 整体层面的原因；正常是空串。 */
+  error: string;
+  prompts: PromptItem[];
+}

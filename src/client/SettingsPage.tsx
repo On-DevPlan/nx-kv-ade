@@ -1,19 +1,59 @@
-// ADE 插件设置页：配置 Orca webhook URL + 预览待领取 + 发送 + 看触发历史。
+// ADE 插件设置页：自带提示词（复制）+ 配置 Orca webhook URL + 预览待领取 + 发送 + 看触发历史。
 //
 // URL 是密钥：输入框用普通文本框（不用 password —— 浏览器会乱自动填充且清不掉），
 // 页面上其它地方只回显末尾几位。
-import { useCallback, useEffect, useState } from 'react';
+//
+// 提示词正文由 server 侧从包根的 md 运行期读出来（client 不烤副本）；
+// 复制走 navigator.clipboard，非安全上下文时降级到 execCommand + 临时 textarea。
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PluginClientApi } from 'nx-kv/plugin-sdk/client';
-import type { ClaimResult, PendingPreview, WebhookStatus } from './types.js';
+import type { ClaimResult, PendingPreview, PromptItem, PromptList, WebhookStatus } from './types.js';
 import { errText, fmtTime } from './utils.js';
+
+/**
+ * 写剪贴板：优先 Clipboard API，不可用 / 被拒时降级到 execCommand。
+ * 面板可能不是安全上下文（http），那时 navigator.clipboard 是 undefined 或直接抛。
+ */
+async function writeClipboard(text: string): Promise<boolean> {
+  try {
+    const clip = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
+    if (clip && typeof clip.writeText === 'function') {
+      await clip.writeText(text);
+      return true;
+    }
+  } catch {
+    /* 非安全上下文 / 权限被拒：走降级路径 */
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    ta.style.top = '0';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return !!ok;
+  } catch {
+    return false;
+  }
+}
 
 export default function SettingsPage({ api }: { api: PluginClientApi }) {
   const [status, setStatus] = useState<WebhookStatus | null>(null);
   const [preview, setPreview] = useState<PendingPreview | null>(null);
+  const [prompts, setPrompts] = useState<PromptList | null>(null);
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
+  /** 每条提示词的文本框（复制失败时好让用户自己全选）。 */
+  const promptBoxes = useRef<Record<string, HTMLTextAreaElement | null>>({});
 
   const icon = useCallback(
     (name: string, size = 13) => api.renderIcon?.(name, size) ?? null,
@@ -49,10 +89,21 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
     }
   }, [api]);
 
+  /** 取插件自带的提示词列表（读不到时 server 回原因，不抛）。 */
+  const refreshPrompts = useCallback(async () => {
+    try {
+      const next = await api.rpc<PromptList>('listPrompts');
+      setPrompts(next);
+    } catch (e) {
+      setPrompts({ ok: false, error: errText(e), prompts: [] });
+    }
+  }, [api]);
+
   useEffect(() => {
     void refresh();
     void refreshPreview();
-  }, [refresh, refreshPreview]);
+    void refreshPrompts();
+  }, [refresh, refreshPreview, refreshPrompts]);
 
   const save = async () => {
     const value = url.trim();
@@ -114,6 +165,35 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
     await refreshPreview();
   };
 
+  /**
+   * 复制一条提示词到剪贴板。
+   *
+   * 成功 / 失败都要有可见反馈：成功给 note，失败给 error 并把文本框全选，
+   * 让用户能手动 Ctrl+C（Clipboard API 在非安全上下文下会失败）。
+   */
+  const copyPrompt = async (item: PromptItem) => {
+    setError('');
+    setNote('');
+    if (!item.text) {
+      setError(`「${item.title}」没有正文可复制${item.error ? `：${item.error}` : ''}`);
+      return;
+    }
+    const ok = await writeClipboard(item.text);
+    if (ok) {
+      setNote(`已复制：${item.title}`);
+      api.toast?.(`已复制：${item.title}`);
+      return;
+    }
+    const box = promptBoxes.current[item.id];
+    if (box) {
+      box.focus();
+      box.select();
+      box.setSelectionRange(0, item.text.length);
+    }
+    setError(`复制失败：请手动选中「${item.title}」下方的文本框复制（Ctrl+C）`);
+    api.toast?.(`复制失败：${item.title}——请手动选中复制`);
+  };
+
   const last = status?.lastTrigger ?? null;
   // 老服务端（插件 server 还没重启）只回 lastTrigger；这时至少把最近一次显示出来。
   const triggers = status?.triggers ?? (last ? [last] : []);
@@ -131,6 +211,69 @@ export default function SettingsPage({ api }: { api: PluginClientApi }) {
           </p>
         </div>
       </div>
+
+      <section className="kvade-card">
+        <div className="kvade-card-head">
+          <b>提示词</b>
+          <span className="kvade-muted">
+            复制给另一台 Orca 主机上的 bot，它照着就能装好整套（nx-kv + 插件 + 自动化卡片）
+          </span>
+          <button
+            type="button"
+            className="kvade-btn kvade-btn-mini"
+            onClick={() => void refreshPrompts()}
+            disabled={busy}
+            title="重新读一遍插件包里的提示词文件"
+          >
+            {icon('refresh', 12)}
+            <span>刷新</span>
+          </button>
+        </div>
+
+        {prompts && !prompts.ok && prompts.error ? (
+          <div className="kvade-error">{prompts.error}</div>
+        ) : null}
+
+        {prompts?.prompts.length ? (
+          prompts.prompts.map((item) => (
+            <div key={item.id} className="kvade-prompt-item">
+              <div className="kvade-row">
+                <span className="kvade-prompt-title">{item.title}</span>
+                <span className="kvade-muted">{item.file}</span>
+                <button
+                  type="button"
+                  className="kvade-btn kvade-btn-mini"
+                  onClick={() => void copyPrompt(item)}
+                  disabled={busy || !item.text}
+                  title={item.text ? '复制这段提示词到剪贴板' : item.error || '没有正文'}
+                >
+                  {icon('copy', 12)}
+                  <span>复制</span>
+                </button>
+              </div>
+              {item.error ? (
+                <div className="kvade-error">{item.error}</div>
+              ) : (
+                <textarea
+                  className="kvade-prompt kvade-textarea"
+                  readOnly
+                  spellCheck={false}
+                  value={item.text}
+                  rows={12}
+                  aria-label={item.title}
+                  ref={(el) => {
+                    promptBoxes.current[item.id] = el;
+                  }}
+                />
+              )}
+            </div>
+          ))
+        ) : (
+          <div className="kvade-muted">
+            {prompts ? '插件包里没有可用的提示词文件。' : '正在读提示词…'}
+          </div>
+        )}
+      </section>
 
       <section className="kvade-card">
         <div className="kvade-card-head">

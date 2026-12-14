@@ -1,8 +1,11 @@
 // nx-kv-ade 服务端：工具区「领取任务」按钮 + 设置页 RPC。
 //
-// 插件只做一件事：把「点一下」翻译成一次对 Orca webhook 的 POST，
-// 让 Orca 里的 bot 醒来去领 nx-kv 队列里的任务。触发前先取一份 localtask pending，
-// 把「要领取哪些 cwd / 哪些任务」和给 bot 的提示词逐字塞进消息体——bot 不用再扫一遍队列。
+// 插件干两件事：
+// 1. 把「点一下」翻译成一次对 Orca webhook 的 POST，
+//    让 Orca 里的 bot 醒来去领 nx-kv 队列里的任务。触发前先取一份 localtask pending，
+//    把「要领取哪些 cwd / 哪些任务」和给 bot 的提示词逐字塞进消息体——bot 不用再扫一遍队列。
+// 2. 吐出一组自带提示词（初始化提示词等），设置页上点「复制」就能交给另一台主机上的 bot。
+//
 // webhook URL 是密钥：只写进插件自有表，回给前端时只给末尾几位。
 import { dirname } from 'node:path';
 import { definePlugin, paramsOf } from 'nx-kv/plugin-sdk';
@@ -15,6 +18,7 @@ import {
   triggerWebhook,
 } from './claim.js';
 import { buildClaimPayload, loadPendingSnapshot } from './pending.js';
+import { listPrompts } from './prompts.js';
 import {
   clearWebhook as clearWebhookRow,
   migrateStorage as migrateStorageTable,
@@ -26,7 +30,7 @@ import {
 import type { AdePlugin, PluginDeps, PluginToolbarAction, TriggerRecord, WebhookStatus } from './types.js';
 
 export const PLUGIN_ID = 'ade';
-export const PLUGIN_VERSION = '0.3.0';
+export const PLUGIN_VERSION = '0.5.0';
 export const STORAGE_VERSION = 2;
 
 /** 工具区动作：宿主把它放进「更多」菜单，点击时调 rpc 'claim'。 */
@@ -131,7 +135,9 @@ export function createAdePlugin(deps: PluginDeps = {}): AdePlugin {
     version: PLUGIN_VERSION,
     api: '^1',
     name: 'ADE 领取',
-    description: '工具区「领取任务」按钮：一键唤醒 Orca 里的 bot 去领 nx-kv 队列里的任务，消息体带上待领取清单与提示词。',
+    description:
+      '工具区「领取任务」按钮：一键唤醒 Orca 里的 bot 去领 nx-kv 队列里的任务，消息体带上待领取清单与提示词；' +
+      '设置页还自带一组可复制的提示词（初始化提示词），交给另一台主机上的 bot 就能装好整套。',
     icon: 'task',
     order: 50,
     defaultEnabled: true,
@@ -180,6 +186,16 @@ export function createAdePlugin(deps: PluginDeps = {}): AdePlugin {
       /** 取 pending 预览：设置页展示「触发时能拿到哪些 cwd 与任务」。 */
       async preview(ctx) {
         return previewOf(ctx, deps);
+      },
+
+      /**
+       * 列出插件自带的提示词（设置页「复制」按钮用）。
+       *
+       * 正文从包根的 md 文件**运行期读**，不是编译期烤进 bundle——
+       * 改 md 不用重新 build。读不到时返回人话原因，不抛异常（设置页不能白屏）。
+       */
+      async listPrompts() {
+        return listPrompts(deps);
       },
     },
   };

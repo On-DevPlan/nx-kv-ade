@@ -177,3 +177,21 @@
   overflow-wrap: anywhere;
   color: var(--ink-2, #4B515A);
 }
+
+/* 自带提示词：一条 = 标题行 + 一块可全选复制的正文 */
+.kvade-prompt-item { display: flex; flex-direction: column; gap: 6px; }
+.kvade-prompt-title { font-size: 12px; font-weight: 600; color: var(--ink, #222); }
+
+/* 正文用 textarea（不是 pre）：复制失败时用户能直接全选 Ctrl+C */
+.kvade-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 160px;
+  max-height: 420px;
+  overflow: auto;
+  resize: vertical;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.kvade-textarea:focus { outline: none; border-color: var(--mdw-accent-line, #B7D4C8); }

@@ -35,6 +35,11 @@ export interface PluginDeps {
   fetchImpl?: FetchLike;
   timeoutMs?: number;
   now?: () => number;
+  /**
+   * 提示词 md 所在目录（默认按插件安装目录推导）。
+   * 测试用：指向一个空目录就能验证「读不到 md」这条路径。
+   */
+  promptsRoot?: string;
 }
 
 /** fetch 的最小形状（只用到 POST / GET + 响应状态 + 响应体）。 */

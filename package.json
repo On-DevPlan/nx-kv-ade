@@ -1,7 +1,7 @@
 {
   "name": "nx-kv-ade",
-  "version": "0.4.0",
-  "description": "nx-kv 外部插件：工具区「领取任务」按钮——一键唤醒 Orca 里的 bot 去领 nx-kv 队列里的任务",
+  "version": "0.5.0",
+  "description": "nx-kv 外部插件：工具区「领取任务」按钮——一键唤醒 Orca 里的 bot 去领 nx-kv 队列里的任务；设置页自带可复制的提示词（初始化提示词）",
   "keywords": [
     "nx-kv",
     "plugin",
@@ -33,7 +33,7 @@
     "style": "dist/client/style.css",
     "icon": "assets/icon.svg",
     "name": "ADE 领取",
-    "description": "工具区「领取任务」按钮：一键唤醒 Orca 里的 bot 去领 nx-kv 队列里的任务。",
+    "description": "工具区「领取任务」按钮：一键唤醒 Orca 里的 bot 去领 nx-kv 队列里的任务；设置页还自带一组可复制的提示词（初始化提示词）。",
     "order": 50,
     "defaultEnabled": true
   },
@@ -47,6 +47,7 @@
   "files": [
     "dist",
     "README.md",
+    "init-prompt.md",
     "orca-bot-guide.md",
     "SOUL.md",
     "LICENSE"

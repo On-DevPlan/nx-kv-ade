@@ -37,7 +37,13 @@ nx-kv 的外部插件：在**工具区「更多」菜单**里放一颗「领取�
   Orca 侧卡片的 prompt 必须写明「以消息体里的 prompt 为准」，并且用
   `pick=body.prompt` 只引用这一段（否则 4096 字符的截断点会落在 `pending` / `cwds` 里，
   提示词根本进不了 fence）。配置步骤见下面「Orca 侧自动化卡片」。
-- **设置页**：独立插件页（`#/plugin/ade/settings`）+ 侧栏条目「ADE 领取」。四块内容：
+- **插件自带一组提示词**：设置页**第一张卡片就是「提示词」**，每条后面一颗「复制」按钮——
+  点一下就把那段提示词复制到剪贴板。第一条是**「初始化提示词」**（`init-prompt.md`）：
+  粘给**另一台 Orca 主机上的 bot**，那个 bot 照着就能把 nx-kv + 本插件 + 自动化卡片整套装好。
+  详见下面「插件自带的提示词」。
+- **设置页**：独立插件页（`#/plugin/ade/settings`）+ 侧栏条目「ADE 领取」。几块内容：
+  - **提示词**（第一张卡片）：自带提示词列表，每条一颗「复制」按钮；正文同时显示出来，
+    复制失败时可以手动全选复制；
   - webhook URL 输入框（**普通文本框**，不用 password 形态——浏览器会自动填充且清不掉）+「保存」；
   - **要领取的目录**：按 cwd 分组列出可领条数、被挡条数与任务明细（走 `preview` RPC，
     数据来自宿主 `GET /api/localtasks/pending`）；宿主没起来时显示原因 + 「刷新」；
@@ -79,6 +85,11 @@ nx-kv plugin list
 4. 点「发送」确认通（结果会进「触发记录」列表）；成功后回工具区「更多」菜单点「领取任务」。
 5. 上面的「触发时会带上什么」卡片会显示当前能领到哪些 cwd / 任务——它和触发时塞进消息体的数据同源。
 
+> 卡片怎么建、`--on` 有哪几种配法、URL 失效怎么办 → 见
+> [orca-bot-guide.md §5](orca-bot-guide.md#5-webhook-与-orca-自动化卡片)。
+> 想让**另一台主机上的 bot** 自己装好整套 → 用插件自带的
+> [初始化提示词](#插件自带的提示词复制给另一台主机上的-bot)。
+
 URL 存在宿主的插件自有表 `kvade_settings`（`key = 'webhook'`）里——
 即 `~/.nx-kv/nxkv.db`，**明文存放**。它是本机文件、权限与宿主库一致；
 但如果你把它当作真正的密钥，注意别把 `nxkv.db` 复制出去。
@@ -87,6 +98,57 @@ URL 存在宿主的插件自有表 `kvade_settings`（`key = 'webhook'`）里—
 v0.1.0 把「最近一次触发」存在 `kvade_settings` 的 `last_trigger` 键里，
 升级到 v0.2.0 会自动搬进新表，不丢历史；v0.3.0 把这次补搬改成**幂等且无条件**
 （每次激活都跑一次，搬完即删旧键），老服务端因此也不会丢那条历史。
+
+## 插件自带的提示词（复制给另一台主机上的 bot）
+
+插件里**自带一组提示词**，设置页（`#/plugin/ade/settings`）的**第一张卡片就是「提示词」**：
+每条提示词一行标题 + 一颗 **「复制」** 按钮。点一下就把这段提示词复制到剪贴板，
+owner 粘给**另一台 Orca 主机上的新 bot**，那个 bot 照着就能把
+「nx-kv + 本插件 + Orca 自动化卡片」整套装好，并在以后每次被唤醒时按固定流程派工。
+
+第一条是 **「初始化提示词」**，内容就是仓库根目录的 [`init-prompt.md`](init-prompt.md)。
+
+### 怎么改提示词
+
+提示词正文**不在代码里**，是**运行期从文件读的**：
+
+| 想做的事 | 怎么做 |
+|---------|--------|
+| 改提示词内容 | 编辑包根的 md 文件（`init-prompt.md`） |
+| 要不要重新 build | **不用**。正文不是编译期烤进 bundle 的，每次读都重新读文件 |
+| 要不要重启 `nx-kv serve` | 改的是**已装插件目录里**的 md 的话，**不用重启**，刷新页面点「刷新」即可 |
+| 加一条新提示词 | ① 在包根加一个 md 文件；② 在 `src/server/prompts.ts` 的 `PROMPT_REGISTRY` 里加一条 `{ id, title, file }`；③ 重新 build（server 侧代码变了要） |
+
+- 提示词列表是**注册表**（`[{ id, title, file }]`）驱动的，**没有「初始化提示词」的特例分支**——
+  加一条 = 加一条记录 + 加一个 md 文件。
+- **从 npm 装的插件**：读的是**安装副本**里的 md
+  （`$NX_KV_HOME/plugins/node_modules/nx-kv-ade/init-prompt.md`，`NX_KV_HOME` 没设就是
+  `~/.nx-kv/plugins/node_modules/nx-kv-ade/`）。改本仓库的 md 不会影响已装的那份，
+  要生效得等插件升级。
+- 读不到文件时**不抛异常**：设置页上那条提示词会显示人话原因（路径 + 原因），
+  别的提示词照常显示——不会白屏。
+
+### 复制是怎么做的
+
+复制必须在插件自己的前端页面里做（工具区动作只能让宿主弹 toast，拿不到剪贴板）：
+
+1. 先试 `navigator.clipboard.writeText(text)`；
+2. 不行（面板可能不是安全上下文，或权限被拒）→ **降级路径**：
+   临时 `textarea` + `document.execCommand('copy')`；
+3. 还不行 → 报错，并**把文本框全选**，提示用户手动 `Ctrl+C`（提示词正文本来就显示在页面上，
+   可以直接选中复制）。
+
+成功 / 失败都有**可见反馈**（页面底部的提示行 + 宿主 toast）。
+
+### 初始化提示词和操作手册的关系
+
+- **[`init-prompt.md`](init-prompt.md)** —— **可粘贴的那一段话**。自足的部分（装插件、装 nx-kv、
+  建卡片拿 URL、填 URL、验证、以后每次唤醒的派工要点、顺手登记 cwd）都在里面；
+  同时明确指向插件包内的完整手册。
+- **[`orca-bot-guide.md`](orca-bot-guide.md)** —— **完整手册**：派工 SOP、卡片触发语法、
+  命令速查、故障排查、定向 vs 全量分流。两个文件互相引用，**冲突时以手册为准**。
+
+两份文件都随 npm 包分发（见 `package.json` 的 `files`），所以从 npm 装插件的机器上也能直接读到。
 
 ## Orca 侧自动化卡片（决定 bot 到底做什么）
 
@@ -103,11 +165,14 @@ v0.1.0 把「最近一次触发」存在 `kvade_settings` 的 `last_trigger` 键
 bot 照着卡片 prompt 干活；如果卡片 prompt 自己写死了一套流程（比如「跑 localtask pending
 → 派 worker」），插件发的 `prompt` 就只是被引用的资料，看起来像没用上。
 
-**正确配法**（把指令权交给插件的 `prompt`）：
+**卡片 prompt 怎么写**：有**两种配法**，各写清做法与代价，按自己的取舍选
+（完整口径见 [orca-bot-guide.md §5.2](orca-bot-guide.md#52-卡片-prompt-才是指令body-只是资料)）。
+
+**配法 A：卡片 prompt 写成薄壳，把决定权交给插件的 `prompt`**（触发规则里只引用 prompt 字段）
 
 ```powershell
 # 只把消息体里的 prompt 引给 bot（避免 4096 字符截断落在 pending/cwds 上）
-orca automations edit <automation-id> --on "webhook.call pick=body.prompt"
+orca automations edit "<automation-id>" --on "webhook.call pick=body.prompt"
 ```
 
 卡片 prompt 写成「以下面引用的 prompt 为准」的薄壳，例如：
@@ -119,6 +184,21 @@ owner 点了「领取任务」。消息体里引用的就是待领取清单与�
 同一主题已有 worker 在跑就跳过。在本对话报告派了哪些、跳过了哪些及原因。
 ```
 
+- **好处**：插件升级（提示词、命令清单、预算策略）→ 卡片不用改，流程自动跟上。
+- **代价**：卡片 prompt 自己不写流程，全靠插件那份 `prompt` 撑住；
+  且要改 `--on`，**改 `--on` 可能重新生成 hook 或它的 key → owner 必须重新 Copy URL 粘回插件设置页**。
+
+**配法 B：卡片自己写流程**（触发规则保持 `--on "webhook.call"`，不写 `pick=`），
+卡片 prompt 里完整写清「跑 pending → 派 worker → 收尾」。
+
+- **好处**：卡片自己控制，插件版本变动不影响它；建卡时的默认 `--on` 就是它，不用改触发规则。
+- **代价**：流程写两遍，插件那边改了这边会漂；4096 字符的截断点可能落在清单上，
+  卡片得自己处理「消息体被截了怎么办」。
+
+> ⚠️ **改 `--on` 的代价（两种配法通用）**：改触发规则可能重新生成 hook 或它的 key，
+> owner 需要**重新 Copy URL** 粘回插件设置页 —— 只有 owner 能拿到 URL。
+> 所以别随手改 `--on`；已有的卡片保持现状即可，URL 失效时由 owner 重新贴一次。
+>
 > 卡片 prompt 不要写死「只动这个仓库」这类限制——任务可能跨目录/跨兄弟仓。
 
 ## 别的 bot 怎么用：操作指南（orca-bot-guide.md）
@@ -131,12 +211,14 @@ nx-kv 队列 + 本插件的完整闭环，不用来读本仓库的源码。
 
 - **[orca-bot-guide.md](orca-bot-guide.md)** —— 三分钟上手、派工 SOP、初始化清单、
   Webhook 与 Orca 自动化卡片的完整配置（`where=` / `contains=` / `pick=` 语法）、
-  命令速查、故障排查。
+  命令速查、故障排查、**定向 vs 全量 payload 分流**。
+- **[init-prompt.md](init-prompt.md)** —— 同一套东西的**可粘贴版**：整段粘给一台新主机上的 bot，
+  它照着做就能把整套装好。设置页第一张卡片「提示词」点「复制」就能拿到。
 - 内容上不重复本文：插件的内部细节（消息体字段、设置页每块干什么、宿主地址发现）
   仍在本文，两边互相指路。
 
-本文件与 `SOUL.md` 都随 npm 包分发（见 `package.json` 的 `files`），
-所以从 npm 装插件的机器上也能直接读到，不用再 clone 仓库。
+本文件、`orca-bot-guide.md`、`init-prompt.md` 与 `SOUL.md` 都随 npm 包分发
+（见 `package.json` 的 `files`），所以从 npm 装插件的机器上也能直接读到，不用再 clone 仓库。
 
 ## Bot 灵魂随插件分发（SOUL.md）
 
@@ -199,10 +281,11 @@ RPC 返回 `{ message }` 时宿主 toast 这段文案，抛错时 toast 错误�
 assets/icon.svg        插件图标（包内 SVG，宿主按 /plugins/ade/assets/icon.svg 发）
 scripts/               构建后处理：复制图标 + 断言产物不引用宿主包
 src/client/            UI 半侧：设置页 + 侧栏条目注册（IIFE）
-src/server/            服务半侧：toolbar 声明、claim RPC、存储（单文件 ESM）
-tests/                 node:test 用例（webhook 触发 + 插件 RPC）
+src/server/            服务半侧：toolbar 声明、claim RPC、提示词列表 RPC、存储（单文件 ESM）
+tests/                 node:test 用例（webhook 触发 + 插件 RPC + 提示词列表）
 SOUL.md                bot 灵魂正本：Orca 端 bot 读它形成领取流程/命令速查/记忆协议
 orca-bot-guide.md      给别的 Orca 主机上的 bot 的操作手册：怎么用 nx-kv + 怎么接 webhook
+init-prompt.md         初始化提示词（可粘贴给别的 bot 的一整段话）+ 指向操作手册
 ```
 
 ## License
